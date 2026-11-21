@@ -14,6 +14,7 @@
 
     <div id="razorpay-error-message" class="spc-razorpay-error" style="display: none;"></div>
     <div id="razorpay-success-message" class="spc-razorpay-success" style="display: none;">@T("Plugins.Payments.Razorpay.PaymentInfo.Success")</div>
+    <div id="razorpay-order-status" class="spc-razorpay-success" role="status" aria-live="polite" style="display: none;"></div>
     <div id="razorpay-pending-message" class="spc-razorpay-pending" style="display: none;">@T("Plugins.Payments.Razorpay.PaymentInfo.PleaseCompletePayment")</div>
 </div>
 
@@ -25,19 +26,106 @@
         var pendingMessage = document.getElementById('razorpay-pending-message');
 
         var isPaymentVerified = false;
+        var isPaymentVerificationInProgress = false;
         var paymentInfoDiagnosticState = window.razorpayPaymentInfoDiagnosticState;
         if (!paymentInfoDiagnosticState) {
             paymentInfoDiagnosticState = {
                 paymentInfoSaveRequestPending: false,
                 observedPaymentInfoRequests: new WeakSet(),
+                autoConfirmationAttempted: false,
+                automaticConfirmationPending: false,
                 observerInstalled: false
             };
             window.razorpayPaymentInfoDiagnosticState = paymentInfoDiagnosticState;
         }
+        paymentInfoDiagnosticState.autoConfirmationAttempted = paymentInfoDiagnosticState.autoConfirmationAttempted || false;
+        paymentInfoDiagnosticState.automaticConfirmationPending = paymentInfoDiagnosticState.automaticConfirmationPending || false;
 
         if (typeof $ === 'undefined') {
             logErrorToDiagnosticEndpoint("JQueryMissing", "jQuery is required for Razorpay checkout binding.");
             return;
+        }
+
+        function setOrderStatus(message, isError) {
+            var status = document.getElementById('razorpay-order-status');
+            if (!status)
+                return;
+
+            status.textContent = message;
+            status.className = isError ? 'spc-razorpay-error' : 'spc-razorpay-success';
+            status.style.display = 'block';
+        }
+
+        function isValidConfirmSectionResponse(response) {
+            return !!response && typeof response === 'object' && !Array.isArray(response) &&
+                !response.error && response.success !== false &&
+                !(Array.isArray(response.errors) && response.errors.length > 0) &&
+                response.goto_section === 'confirm_order' && response.update_section &&
+                response.update_section.name === 'confirm-order' &&
+                typeof response.update_section.html === 'string' && response.update_section.html.trim().length > 0;
+        }
+
+        function isConfirmOrderRequest(url) {
+            try {
+                var saveUrl = typeof ConfirmOrder === 'undefined' || !ConfirmOrder ? '' : ConfirmOrder.saveUrl;
+                var requestPath = new URL(url || '', window.location.origin).pathname.toLowerCase().replace(/\/+$/, '');
+                var confirmPath = saveUrl ? new URL(saveUrl, window.location.origin).pathname.toLowerCase().replace(/\/+$/, '') : '';
+                return !!confirmPath && requestPath === confirmPath;
+            } catch (error) {
+                return false;
+            }
+        }
+
+        function hasRenderedConfirmContent() {
+            var container = document.getElementById('checkout-confirm-order-load');
+            var button = document.getElementById('spc-confirm-order-button');
+            if (!container || !button || button.disabled ||
+                container.querySelector('.spc-placeholder, .spc-pending-msg, .placeholder, .message-error, .min-order-warning'))
+                return false;
+
+            return !!container.querySelector('.checkout-data');
+        }
+
+        function requiresInteractiveCaptcha() {
+            var captcha = document.querySelector('#checkout-confirm-order-load .captcha-box');
+            return !!captcha && !!captcha.querySelector('iframe, .g-recaptcha, input:not([type="hidden"]), textarea');
+        }
+
+        function finishPaymentInfoSave(jqXHR) {
+            if (jqXHR.razorpayPaymentInfoHandled)
+                return;
+            jqXHR.razorpayPaymentInfoHandled = true;
+
+            if (paymentInfoDiagnosticState.autoConfirmationAttempted)
+                return;
+            paymentInfoDiagnosticState.autoConfirmationAttempted = true;
+
+            if (!isValidConfirmSectionResponse(jqXHR.razorpayPaymentInfoResponse)) {
+                setOrderStatus('@T("Plugins.Payments.Razorpay.PaymentInfo.SaveFailed").Text', true);
+                $('.payment-info-next-step-button').show();
+                return;
+            }
+
+            if (typeof Checkout === 'undefined' || Checkout.loadWaiting !== false || !hasRenderedConfirmContent()) {
+                setOrderStatus('@T("Plugins.Payments.Razorpay.PaymentInfo.ConfirmationUnavailable").Text');
+                $('.payment-info-next-step-button').show();
+                return;
+            }
+
+            var terms = document.getElementById('termsofservice');
+            if (terms && !terms.checked) {
+                setOrderStatus('@T("Plugins.Payments.Razorpay.PaymentInfo.TermsRequired").Text');
+                return;
+            }
+
+            if (requiresInteractiveCaptcha()) {
+                setOrderStatus('@T("Plugins.Payments.Razorpay.PaymentInfo.CaptchaRequired").Text');
+                return;
+            }
+
+            setOrderStatus('@T("Plugins.Payments.Razorpay.PaymentInfo.PlacingOrder").Text');
+            paymentInfoDiagnosticState.automaticConfirmationPending = true;
+            document.getElementById('spc-confirm-order-button').click();
         }
 
         // Hide standard checkout next button initially to enforce Razorpay flow
@@ -69,16 +157,28 @@
             paymentInfoDiagnosticState.observerInstalled = true;
             $(document)
                 .on('ajaxSend.razorpayPaymentInfoDiagnostics', function (event, jqXHR, settings) {
-                    if (!paymentInfoDiagnosticState.paymentInfoSaveRequestPending || !jqXHR || !isPaymentInfoSaveRequest(settings && settings.url))
+                    if (!jqXHR)
                         return;
 
-                    paymentInfoDiagnosticState.paymentInfoSaveRequestPending = false;
-                    paymentInfoDiagnosticState.observedPaymentInfoRequests.add(jqXHR);
+                    if (paymentInfoDiagnosticState.paymentInfoSaveRequestPending && isPaymentInfoSaveRequest(settings && settings.url)) {
+                        paymentInfoDiagnosticState.paymentInfoSaveRequestPending = false;
+                        jqXHR.razorpayPaymentInfoSave = true;
+                        paymentInfoDiagnosticState.observedPaymentInfoRequests.add(jqXHR);
+                    } else if (paymentInfoDiagnosticState.automaticConfirmationPending && isConfirmOrderRequest(settings && settings.url)) {
+                        paymentInfoDiagnosticState.automaticConfirmationPending = false;
+                        jqXHR.razorpayAutomaticConfirmation = true;
+                    }
                 })
                 .on('ajaxSuccess.razorpayPaymentInfoDiagnostics', function (event, jqXHR, settings, response) {
-                    if (!paymentInfoDiagnosticState.observedPaymentInfoRequests.delete(jqXHR))
+                    if (jqXHR && jqXHR.razorpayAutomaticConfirmation) {
+                        jqXHR.razorpayConfirmationResponse = response;
+                        return;
+                    }
+
+                    if (!jqXHR || !jqXHR.razorpayPaymentInfoSave || !paymentInfoDiagnosticState.observedPaymentInfoRequests.delete(jqXHR))
                         return;
 
+                    jqXHR.razorpayPaymentInfoResponse = response;
                     if (!response || typeof response !== 'object' || Array.isArray(response)) {
                         logErrorToDiagnosticEndpoint('RazorpayPaymentInfoAjaxUnexpectedResponse', '');
                         return;
@@ -89,11 +189,7 @@
                         return;
                     }
 
-                    var updateSection = response.update_section;
-                    var hasConfirmSection = updateSection &&
-                        typeof updateSection === 'object' &&
-                        updateSection.name === 'confirm-order' &&
-                        response.goto_section === 'confirm_order';
+                    var hasConfirmSection = isValidConfirmSectionResponse(response);
 
                     logErrorToDiagnosticEndpoint(
                         hasConfirmSection
@@ -102,7 +198,12 @@
                         '');
                 })
                 .on('ajaxError.razorpayPaymentInfoDiagnostics', function (event, jqXHR) {
-                    if (!paymentInfoDiagnosticState.observedPaymentInfoRequests.delete(jqXHR))
+                    if (jqXHR && jqXHR.razorpayAutomaticConfirmation) {
+                        jqXHR.razorpayConfirmationFailed = true;
+                        return;
+                    }
+
+                    if (!jqXHR || !jqXHR.razorpayPaymentInfoSave || !paymentInfoDiagnosticState.observedPaymentInfoRequests.delete(jqXHR))
                         return;
 
                     logErrorToDiagnosticEndpoint(
@@ -110,6 +211,21 @@
                             ? 'RazorpayPaymentInfoAjaxUnexpectedResponse'
                             : 'RazorpayPaymentInfoAjaxTransportFailure',
                         '');
+                })
+                .on('ajaxComplete.razorpayPaymentInfoDiagnostics', function (event, jqXHR) {
+                    if (jqXHR && jqXHR.razorpayAutomaticConfirmation) {
+                        if (jqXHR.razorpayConfirmationHandled)
+                            return;
+                        jqXHR.razorpayConfirmationHandled = true;
+
+                        var response = jqXHR.razorpayConfirmationResponse;
+                        if (jqXHR.razorpayConfirmationFailed || !response || (!response.redirect && !response.success))
+                            setOrderStatus('@T("Plugins.Payments.Razorpay.PaymentInfo.ConfirmationFailed").Text', true);
+                        return;
+                    }
+
+                    if (jqXHR && jqXHR.razorpayPaymentInfoSave)
+                        finishPaymentInfoSave(jqXHR);
                 });
         }
 
@@ -252,6 +368,10 @@
             });
 
         function verifyPayment(paymentId, orderId, signature) {
+            if (isPaymentVerificationInProgress || isPaymentVerified)
+                return;
+
+            isPaymentVerificationInProgress = true;
             var antiforgeryToken = document.querySelector('input[name="__RequestVerificationToken"]');
             var formData = new FormData();
             if (antiforgeryToken) {
@@ -274,6 +394,9 @@
             .then(function(data) {
                 if (data.success) {
                     logErrorToDiagnosticEndpoint('RazorpayVerifyPaymentResponseSuccess', '');
+                    isPaymentVerificationInProgress = false;
+                    paymentInfoDiagnosticState.autoConfirmationAttempted = false;
+                    paymentInfoDiagnosticState.automaticConfirmationPending = false;
 
                     // Save to hidden fields for form submission
                     document.getElementById('RazorpayOrderId').value = orderId;
@@ -286,6 +409,13 @@
                     document.getElementById('razorpay-instruction-message').style.display = 'none';
                     payButton.style.display = 'none';
                     successContainer.style.display = 'block';
+                    setOrderStatus('@T("Plugins.Payments.Razorpay.PaymentInfo.PlacingOrder").Text');
+
+                    if (typeof Checkout !== 'undefined' && Checkout && Checkout.loadWaiting !== false) {
+                        setOrderStatus('@T("Plugins.Payments.Razorpay.PaymentInfo.SaveDeferred").Text');
+                        $('.payment-info-next-step-button').show();
+                        return;
+                    }
 
                     // Trigger the checkout next button so they can proceed reliably
                     if (typeof PaymentInfo !== 'undefined' && PaymentInfo.save) {
@@ -315,12 +445,14 @@
                         }
                     }
                 } else {
+                    isPaymentVerificationInProgress = false;
                     var errMsg = data.error || 'Payment verification failed.';
                     showError(errMsg);
                     logErrorToDiagnosticEndpoint("VerifyPaymentFailed", errMsg);
                 }
             })
             .catch(function(error) {
+                isPaymentVerificationInProgress = false;
                 showError('Error verifying payment.');
                 logErrorToDiagnosticEndpoint("VerifyPaymentException", error.message);
             });
