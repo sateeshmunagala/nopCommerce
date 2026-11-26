@@ -1,0 +1,142 @@
+@*
+    // *   * *****  ***   **** *   *  ***  ****
+    // **  * *     *   * *     ** ** *   * *   *
+    // * * * ****  *   *  ***  * * * ***** ****
+    // *  ** *     *   *     * *   * *   * *  *
+    // *   * *****  ***  ****  *   * *   * *   *
+    // ****************************************************************************
+    // * Prata by NeoSmar Solutions LLP                                           *
+    // * Copyright (c) NeoSmar Solutions LLP. All Rights Reserved.                *
+    // *                                                                          *
+    // * This software is licensed. Use and permitted customization are           *
+    // * governed by the applicable product licence grant and accepted EULA.      *
+    // * This notice does not replace those terms or change an earlier grant.     *
+    // * Third-party components remain subject to their own licence terms.        *
+    // *                                                                          *
+    // * EULA: https://apps.neosmar.com/eula                                      *
+    // * Products: https://apps.neosmar.com                                       *
+    // * Product requests: https://apps.neosmar.com/boards                        *
+    // * Licence notices: legal@neosmar.com                                       *
+    // * Contact: contact@neosmar.com                                             *
+    // * Website: https://neosmar.com                                             *
+    // ****************************************************************************
+*@
+
+@using Nop.Services.Localization
+@using Nop.Core
+@inject ILocalizationService localizationService
+@inject IStoreContext storeContext
+@inject Nop.Core.Domain.Catalog.CatalogSettings catalogSettings
+
+@{
+    Layout = "_ColumnsOne";
+
+    var homepageTitle = await localizationService.GetLocalizedAsync(await storeContext.GetCurrentStoreAsync(), s => s.HomepageTitle);
+
+    //title
+    if (!string.IsNullOrEmpty(homepageTitle))
+    {
+        NopHtml.AddTitleParts(homepageTitle);
+    }
+
+    var homepageDescription = await localizationService.GetLocalizedAsync(await storeContext.GetCurrentStoreAsync(), s => s.HomepageDescription);
+
+    //meta
+    if (!string.IsNullOrEmpty(homepageDescription))
+    {
+        NopHtml.AddMetaDescriptionParts(homepageDescription);
+    }
+
+    //page class
+    NopHtml.AppendPageCssClassParts("html-home-page");
+
+    var showBestsellers = catalogSettings.ShowBestsellersOnHomepage;
+}
+<div class="page home-page">
+    <div class="page-body">
+        @await Component.InvokeAsync(typeof(WidgetViewComponent), new { widgetZone = PublicWidgetZones.HomepageTop })
+        @await Component.InvokeAsync(typeof(WidgetViewComponent), new { widgetZone = PublicWidgetZones.HomepageBeforeCategories })
+        @await Component.InvokeAsync(typeof(HomepageCategoriesViewComponent))
+        @await Component.InvokeAsync(typeof(FilterLevelValueSearchViewComponent))
+        @await Component.InvokeAsync(typeof(WidgetViewComponent), new { widgetZone = PublicWidgetZones.HomepageBeforeProducts })
+
+        @* Product section start *@
+        <div class="custom-container container-p-0 mb-80">
+            <div class="text-container">
+                <h2 class="title mb-0 title-p-10">@T("Prata.Homepage.ShopTrends")</h2>
+                <p class="text-center mt-2 title-p-10">@T("Prata.Homepage.Description")</p>
+            </div>
+
+            <ul class="nav nav-tabs product-tab title-p-10" id="myTab" role="tablist">
+                @if (showBestsellers)
+                {
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active"
+                                id="tab1-tab"
+                                data-bs-toggle="tab"
+                                data-bs-target="#tab1"
+                                type="button"
+                                role="tab"
+                                aria-controls="tab1"
+                                aria-selected="true">
+                            @T("Prata.Homepage.BestSelling")
+                        </button>
+                    </li>
+                }
+
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link @(!showBestsellers ? "active" : string.Empty)"
+                            id="tab2-tab"
+                            data-bs-toggle="tab"
+                            data-bs-target="#tab2"
+                            type="button"
+                            role="tab"
+                            aria-controls="tab2"
+                            aria-selected="@(!showBestsellers ? "true" : "false")">
+                        @T("Prata.Homepage.NewArrival")
+                    </button>
+                </li>
+
+                @* The plugin outputs this tab only when a published Top Trending collection exists. *@
+                @await Component.InvokeAsync(typeof(WidgetViewComponent), new
+                {
+                    widgetZone = "prata_homepage_shop_trends_top_trending_tab"
+                })
+            </ul>
+
+            <div class="tab-content product-content" id="myTabContent">
+                @if (showBestsellers)
+                {
+                    <div class="tab-pane fade show active"
+                         id="tab1"
+                         role="tabpanel"
+                         aria-labelledby="tab1-tab">
+
+                        @await Component.InvokeAsync(typeof(WidgetViewComponent),
+                            new { widgetZone = PublicWidgetZones.HomepageBeforeBestSellers })
+
+                        @await Component.InvokeAsync(typeof(HomepageBestSellersViewComponent))
+                    </div>
+                }
+
+                <div class="tab-pane fade @(!showBestsellers ? "show active" : string.Empty)"
+                     id="tab2"
+                     role="tabpanel"
+                     aria-labelledby="tab2-tab">
+                    @await Component.InvokeAsync(typeof(HomepageProductsViewComponent))
+                </div>
+
+                @* The plugin outputs the matching tab pane only when a published Top Trending collection exists. *@
+                @await Component.InvokeAsync(typeof(WidgetViewComponent), new
+                {
+                    widgetZone = "prata_homepage_shop_trends_top_trending_content"
+                })
+            </div>
+        </div>
+        @* Product section end *@
+
+        @await Component.InvokeAsync(typeof(WidgetViewComponent), new { widgetZone = PublicWidgetZones.HomepageBottom })
+        @await Component.InvokeAsync(typeof(TopicBlockViewComponent), new { systemName = "HomepageText" })
+
+    </div>
+</div>

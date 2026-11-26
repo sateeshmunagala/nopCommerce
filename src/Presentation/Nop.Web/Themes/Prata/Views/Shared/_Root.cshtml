@@ -1,0 +1,42 @@
+
+@{
+    Layout = "_Root.Head";
+}
+@await Component.InvokeAsync(typeof(WidgetViewComponent), new { widgetZone = PublicWidgetZones.BodyStartHtmlTagAfter })
+@{ await Html.RenderPartialAsync("_Notifications"); }
+@{
+    const string PrataPluginSystemName = "NeoSmar.Plugin.Prata";
+
+    if (!await widgetPluginManager.IsPluginActiveAsync(PrataPluginSystemName))
+    {
+        const string message = "The Prata theme requires the Prata theme plugin. Please install and enable the \"Prata theme\" plugin from Admin > Configuration > Local plugins, then restart the application.";
+
+        // <script asp-location="Footer">
+        //     $(function() {
+        //         displayBarNotification('@Html.Raw(JavaScriptEncoder.Default.Encode(message))', 'error', false);
+        //     });
+        // </script>
+    }
+}
+
+@{ await Html.RenderPartialAsync("_JavaScriptDisabledWarning"); }
+<div class="master-wrapper-page">
+    @await Component.InvokeAsync(typeof(AdminHeaderLinksViewComponent))
+    @{ await Html.RenderPartialAsync("_Header"); }
+ 
+    <main class="master-wrapper-content" id="main">
+        @await Component.InvokeAsync(typeof(WidgetViewComponent), new { widgetZone = PublicWidgetZones.ContentBefore })
+
+        @if (IsSectionDefined("Breadcrumb"))
+        {
+            @RenderSection("Breadcrumb") 
+        }
+        <div class="master-column-wrapper">
+            @RenderBody()
+        </div>
+        @await Component.InvokeAsync(typeof(WidgetViewComponent), new { widgetZone = PublicWidgetZones.ContentAfter })
+    </main>
+    @await Component.InvokeAsync(typeof(FooterViewComponent))
+</div>
+@await Component.InvokeAsync(typeof(EuCookieLawViewComponent))
+@await Component.InvokeAsync(typeof(WidgetViewComponent), new { widgetZone = PublicWidgetZones.BodyEndHtmlTagBefore })
