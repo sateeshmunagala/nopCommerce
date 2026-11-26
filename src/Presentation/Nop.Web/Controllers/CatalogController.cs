@@ -13,6 +13,7 @@ using Nop.Services.Helpers;
 using Nop.Services.Localization;
 using Nop.Services.Logging;
 using Nop.Services.Security;
+using Nop.Services.Seo;
 using Nop.Services.Stores;
 using Nop.Services.Vendors;
 using Nop.Web.Factories;
@@ -47,6 +48,7 @@ public partial class CatalogController : BasePublicController
     protected readonly ISearchTermService _searchTermService;
     protected readonly IStoreContext _storeContext;
     protected readonly IStoreMappingService _storeMappingService;
+    protected readonly IUrlRecordService _urlRecordService;
     protected readonly IVendorService _vendorService;
     protected readonly IWebHelper _webHelper;
     protected readonly IWorkContext _workContext;
@@ -76,6 +78,7 @@ public partial class CatalogController : BasePublicController
         ISearchTermService searchTermService,
         IStoreContext storeContext,
         IStoreMappingService storeMappingService,
+        IUrlRecordService urlRecordService,
         IVendorService vendorService,
         IWebHelper webHelper,
         IWorkContext workContext,
@@ -101,6 +104,7 @@ public partial class CatalogController : BasePublicController
         _searchTermService = searchTermService;
         _storeContext = storeContext;
         _storeMappingService = storeMappingService;
+        _urlRecordService = urlRecordService;
         _vendorService = vendorService;
         _webHelper = webHelper;
         _workContext = workContext;
@@ -405,6 +409,15 @@ public partial class CatalogController : BasePublicController
         var result = new List<object>();
         foreach (var p in models)
             result.Add(new { label = p.Name, producturl = await _nopUrlHelper.RouteGenericUrlAsync<Product>(new { SeName = p.SeName }), productpictureurl = p.PictureModels.FirstOrDefault()?.ImageUrl, showlinktoresultsearch = showLinkToResultSearch });
+
+        var categories = await _categoryService.GetAllCategoriesAsync(term, store.Id);
+        foreach (var category in categories)
+            result.Add(new 
+            { 
+               label = await _localizationService.GetLocalizedAsync(category, c => c.Name), 
+               categoryurl = await _nopUrlHelper.RouteGenericUrlAsync<Category>(new { SeName = await _urlRecordService.GetSeNameAsync(category) }),
+               IsCategory = true 
+            });
 
         return Json(result);
     }

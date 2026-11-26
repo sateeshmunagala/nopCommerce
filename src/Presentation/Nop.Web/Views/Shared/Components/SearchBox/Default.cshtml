@@ -107,7 +107,7 @@
                         appendTo: '.search-box',
                         select: function(event, ui) {
                             $("#@searchBoxId").val(ui.item.label);
-                            setLocation(ui.item.producturl);
+                            setLocation(ui.item.IsCategory ? ui.item.categoryurl : ui.item.producturl);
                             return false;
                         },
                         //append link to the end of list
@@ -125,7 +125,9 @@
                     .data("ui-autocomplete")._renderItem = function(ul, item) {
                         //html encode
                         var t = htmlEncode(item.label);
-                        showLinkToResultSearch = item.showlinktoresultsearch;
+                        if (item.showlinktoresultsearch !== undefined) {
+                            showLinkToResultSearch = item.showlinktoresultsearch;
+                        }
 
                         var li = $("<li class='search-box-item'></li>");
 
@@ -135,6 +137,9 @@
 
                         if (item.IsKeyword) {
                             link.prop("href", "@Url.RouteUrl(NopRouteNames.General.SEARCH)?q=" + t)
+                        }
+                        else if (item.IsCategory) {
+                            link.prop("href", item.categoryurl);
                         }
                         else {
                         @if(Model.ShowProductImagesInSearchAutoComplete)
