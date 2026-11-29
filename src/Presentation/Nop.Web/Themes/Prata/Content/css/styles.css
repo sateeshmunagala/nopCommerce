@@ -10944,3 +10944,9 @@ a.skip {
   .timer-container .phone-info {
     margin-bottom: 8px;
   }
+
+@media (max-width: 767px) {
+  .home-page-category-grid .item-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
