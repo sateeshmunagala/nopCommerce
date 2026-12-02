@@ -375,7 +375,10 @@ public partial class CommonHelper
         }
 
         var sanitizer = new HtmlSanitizer();
-
+        //customization : allow tel and mailto links from product description.
+        //By default, they are not allowed by the library.
+        sanitizer.AllowedSchemes.Add("tel");
+        sanitizer.AllowedSchemes.Add("mailto");
         return sanitizer.Sanitize(text);
     }
 
