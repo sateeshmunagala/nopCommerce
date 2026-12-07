@@ -2153,6 +2153,14 @@ public class MockAiInterviewController : BasePluginController
         if (string.IsNullOrWhiteSpace(token))
         {
             _logger.LogError("AI Interview recording upload failure: Token is missing or blank.");
+            var requestContentLength = Request.ContentLength;
+            var requestHasFormContentType = Request.HasFormContentType;
+            var requestAborted = HttpContext.RequestAborted.IsCancellationRequested;
+            var reasonCode = requestAborted
+                ? "request-aborted"
+                : (!requestHasFormContentType || !requestContentLength.HasValue || requestContentLength.Value <= 0
+                    ? "form-empty"
+                    : "token-missing");
             if (_workContext != null && _nopLogger != null && _customerService != null)
             {
                 var customer = await _workContext.GetCurrentCustomerAsync();
@@ -2164,16 +2172,16 @@ public class MockAiInterviewController : BasePluginController
                         AIInterviewDefaults.MinRecordingUploadMaxMb,
                         AIInterviewDefaults.MaxRecordingUploadMaxMb);
                     var effectiveMaximumBytes = effectiveMaxMb * (1024L * 1024L);
-                    var detail = $"Stage=ServerReceived; SessionId=0; CustomerId={customer.Id}; RecordingLength={recording?.Length ?? 0}; EffectiveConfiguredMaximumBytes={effectiveMaximumBytes}; AspNetRequestMaximumBytes={MaxRecordingUploadBytes}; ReasonCode=token-missing;";
+                    var detail = $"Stage=ServerReceived; SessionId=0; CustomerId={customer.Id}; RecordingLength={recording?.Length ?? 0}; EffectiveConfiguredMaximumBytes={effectiveMaximumBytes}; AspNetRequestMaximumBytes={MaxRecordingUploadBytes}; RequestContentLength={requestContentLength?.ToString() ?? "null"}; HasFormContentType={requestHasFormContentType}; RequestAborted={requestAborted}; ReasonCode={reasonCode};";
                     await LogRuntimeIssueAsync(
-                        NopLogLevel.Information,
+                        NopLogLevel.Warning,
                         "AI Interview server recording upload received",
                         detail,
                         customer);
                 }
             }
 
-            return Json(new { success = false, message = "The recording upload token is missing or blank." });
+            return Json(new { success = false, message = "The upload was interrupted before reaching the server.", reasonCode });
         }
 
         var result = await _interviewRuntimeService.UploadRecordingAsync(token, recording);

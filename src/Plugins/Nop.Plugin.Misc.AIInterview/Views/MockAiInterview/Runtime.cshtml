@@ -534,7 +534,7 @@
         const recordingUploadMaxBytes = clampNumber(config.recordingUploadMaxMb, 100, 80, 250) * 1024 * 1024;
         const recordingVideoBitsPerSecond = clampNumber(config.recordingVideoBitsPerSecond, 650000, 350000, 1200000);
         const recordingAudioBitsPerSecond = clampNumber(config.recordingAudioBitsPerSecond, 64000, 32000, 128000);
-        const recordingUploadTimeoutMs = clampNumber(config.recordingUploadTimeoutMs, 60000, 5000, 120000);
+        const recordingUploadTimeoutMs = clampNumber(config.recordingUploadTimeoutMs, 120000, 5000, 300000);
         const minimumFinalizationWaitMs = recordingUploadTimeoutMs + 5000;
         const finalizationUpperBoundMs = Math.max(45000, minimumFinalizationWaitMs);
         const receivedFinalizationWaitTimeoutMs = clampNumber(config.finalizationWaitTimeoutMs, 10000, 5000, finalizationUpperBoundMs);
@@ -3532,6 +3532,8 @@
 
             const recordingSizeBytes = Number(blob.size) || 0;
             const configuredLimitBytes = recordingUploadMaxBytes;
+            const scaledTimeoutMs = Math.ceil(recordingSizeBytes / 250);
+            const uploadTimeoutMs = Math.min(300000, Math.max(recordingUploadTimeoutMs, scaledTimeoutMs));
             recordingUploadInFlight = true;
             try {
                 const clientLimitExceeded = recordingSizeBytes > configuredLimitBytes;
@@ -3547,25 +3549,56 @@
                     return false;
                 }
 
-                logActivity(`Recording upload request start. blobBytes=${recordingSizeBytes}`);
-                const formData = new FormData();
-                formData.append('token', sessionToken);
-                formData.append('recording', blob, `interview-${Date.now()}.webm`);
+                const nonRetryableReasonCodes = new Set(['token-expired', 'empty-recording', 'recording-too-large']);
+                let uploadFailureMessage = 'Recording upload failed.';
 
-                const result = await postMultipart(config.recordingUploadUrl, formData, recordingUploadTimeoutMs);
-                const recordingUrl = getValue(result, 'recordingUrl', 'RecordingUrl');
-                if (isSuccess(result) && recordingUrl) {
-                    logActivity(`Recording upload response success. url=${recordingUrl}`);
-                    logActivity('Recording uploaded.');
-                    return true;
-                } else {
-                    logActivity(`Recording upload response failure. message=${getRuntimeMessage(result, 'Recording upload failed.')}`);
-                    setRecordingStatus(getRuntimeMessage(result, 'Recording upload failed.'), true);
-                    return false;
+                for (let attempt = 1; attempt <= 2; attempt++) {
+                    const formData = new FormData();
+                    formData.append('token', sessionToken);
+                    formData.append('recording', blob, `interview-${Date.now()}-attempt-${attempt}.webm`);
+                    logActivity(`Recording upload request start. attempt=${attempt}; blobBytes=${recordingSizeBytes}; timeoutMs=${uploadTimeoutMs}`);
+
+                    try {
+                        const result = await postMultipart(config.recordingUploadUrl, formData, uploadTimeoutMs);
+                        const recordingUrl = getValue(result, 'recordingUrl', 'RecordingUrl');
+                        const reasonCode = ((getValue(result, 'reasonCode', 'ReasonCode') || '') + '').trim().toLowerCase();
+
+                        if (isSuccess(result) && recordingUrl) {
+                            logActivity(`Recording upload response success. attempt=${attempt}; url=${recordingUrl}`);
+                            logActivity('Recording uploaded.');
+                            return true;
+                        }
+
+                        uploadFailureMessage = getRuntimeMessage(result, 'Recording upload failed.');
+                        if (reasonCode && nonRetryableReasonCodes.has(reasonCode)) {
+                            logActivity(`Recording upload response failure. attempt=${attempt}; reasonCode=${reasonCode}; message=${uploadFailureMessage}`);
+                            setRecordingStatus(uploadFailureMessage, true);
+                            return false;
+                        }
+
+                        if (attempt === 1 && !reasonCode) {
+                            logActivity(`Recording upload response failure without reasonCode. attempt=${attempt}; retrying; message=${uploadFailureMessage}`);
+                            continue;
+                        }
+
+                        logActivity(`Recording upload response failure. attempt=${attempt}; reasonCode=${reasonCode || 'none'}; message=${uploadFailureMessage}`);
+                        setRecordingStatus(uploadFailureMessage, true);
+                        return false;
+                    } catch (error) {
+                        uploadFailureMessage = 'Recording upload failed.';
+                        logActivity(`Recording upload request exception. attempt=${attempt}; message=${error?.message || 'unknown'}`);
+
+                        if (attempt === 1) {
+                            logActivity(`Recording upload retry scheduled. attempt=${attempt + 1}; reason=exception`);
+                            continue;
+                        }
+
+                        setRecordingStatus(uploadFailureMessage, true);
+                        return false;
+                    }
                 }
-            } catch (error) {
-                logActivity(`Recording upload request exception. message=${error?.message || 'unknown'}`);
-                setRecordingStatus('Recording upload failed.', true);
+
+                setRecordingStatus(uploadFailureMessage, true);
                 return false;
             } finally {
                 recordingUploadInFlight = false;
