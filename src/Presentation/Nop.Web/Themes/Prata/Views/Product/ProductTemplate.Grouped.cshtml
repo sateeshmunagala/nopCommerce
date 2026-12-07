@@ -215,7 +215,7 @@
                                             @if (!string.IsNullOrWhiteSpace(variant.Name))
                                             {
                                                 <h2 class="variant-name">
-                                                    @variant.Name
+                                                    <a href="@(await NopUrl.RouteGenericUrlAsync<Product>(new { SeName = variant.SeName }))">@variant.Name</a>
                                                 </h2>
                                             }
                                             <!--wishlist-->
