@@ -2129,15 +2129,35 @@ body {
 /* Ensure inline currency appears between search toggle and account links */
 @media (min-width: 1001px) {
         .jb-header-actions {
+                display: flex;
                 align-items: stretch;
+                justify-content: flex-end;
+                min-width: 0;
 
   }
 
         .jb-inline-selectors {
+                display: flex !important;
                 order: 2;
                 align-self: stretch;
+                min-width: 0;
+                max-width: 100%;
+                visibility: visible;
 
   }
+
+          .jb-inline-selectors .currency-selector {
+                  display: flex;
+                  align-items: stretch;
+                  min-width: 0;
+
+    }
+
+            .jb-inline-selectors .currency-selector select {
+                    min-width: 84px;
+                    max-width: 140px;
+
+      }
 
         .jb-header-actions .jb-mobile-toggles.right {
                 order: 1;
@@ -2146,6 +2166,7 @@ body {
 
         .jb-header-actions .header-links-wrapper {
                 order: 3;
+                min-width: 0;
 
   }
 }

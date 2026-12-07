@@ -236,10 +236,9 @@ public class RazorpayPublicController : BasePublicController
                 return Json(new { error = await _localizationService.GetResourceAsync("Plugins.Payments.Razorpay.EmptyCart") });
             }
 
-            var currency = await _workContext.GetWorkingCurrencyAsync();
-            var currencyCode = currency.CurrencyCode;
+            var workingCurrency = await _workContext.GetWorkingCurrencyAsync();
+            var currencyCode = workingCurrency.CurrencyCode;
 
-            // 1. ALLOW BOTH INR AND USD
             var allowedCurrencies = new[] { "INR", "USD" };
             if (!allowedCurrencies.Contains(currencyCode, StringComparer.OrdinalIgnoreCase))
             {
@@ -247,15 +246,9 @@ public class RazorpayPublicController : BasePublicController
                 return Json(new { error = await _localizationService.GetResourceAsync("Plugins.Payments.Razorpay.UnsupportedCurrency") });
             }
 
-            var workingCurrency = await _workContext.GetWorkingCurrencyAsync();
-
-            // Convert the cart total from primary currency (INR) to user's working currency (USD or INR)
-            decimal amountInWorkingCurrency = await _currencyService.ConvertFromPrimaryStoreCurrencyAsync(
+            var amountInWorkingCurrency = await _currencyService.ConvertFromPrimaryStoreCurrencyAsync(
                 shoppingCartTotal.Value,
-                workingCurrency
-            );
-
-            // Convert to whole-number subunits for Razorpay (cents for USD, paise for INR)
+                workingCurrency);
             var amountInSubunits = (long)Math.Round(amountInWorkingCurrency * 100, 0);
 
             var receiptId = Guid.NewGuid().ToString("N");

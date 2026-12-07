@@ -439,6 +439,7 @@
         var drawerAccountLinks = document.querySelector('.jb-drawer-account-links');
         var selectorWrapper = document.querySelector('.header-selectors-wrapper');
         var drawerSelectors = document.querySelector('.jb-drawer-selectors');
+        var inlineSelectors = document.querySelector('.jb-inline-selectors');
 
         if (headerLinksWrapper && drawerAccountLinks && !drawerAccountLinks.children.length) {
             var clonedLinks = headerLinksWrapper.cloneNode(true);
@@ -474,6 +475,10 @@
         }
 
         cloneForDrawer(selectorWrapper, drawerSelectors);
+
+        if (drawerSelectors && !drawerSelectors.querySelector('.currency-selector')) {
+            cloneForDrawer(inlineSelectors, drawerSelectors);
+        }
 
         if (drawerSelectors) {
             var selectorInputs = drawerSelectors.querySelectorAll('select, input, button, a');
