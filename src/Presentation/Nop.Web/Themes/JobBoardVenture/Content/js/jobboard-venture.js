@@ -178,12 +178,17 @@
         }, 50);
     }
 
-    function cloneForDrawer(source, target) {
-        if (!source || !target || target.children.length) {
+    function cloneForDrawer(source, target, allowWhenTargetHasChildren) {
+        if (!source || !target || (!allowWhenTargetHasChildren && target.children.length)) {
             return;
         }
 
         var clone = source.cloneNode(true);
+
+        if (clone.hasAttribute && clone.hasAttribute('id')) {
+            clone.removeAttribute('id');
+        }
+
         var nodesWithIds = clone.querySelectorAll('[id]');
 
         for (var i = 0; i < nodesWithIds.length; i++) {
@@ -439,7 +444,7 @@
         var drawerAccountLinks = document.querySelector('.jb-drawer-account-links');
         var selectorWrapper = document.querySelector('.header-selectors-wrapper');
         var drawerSelectors = document.querySelector('.jb-drawer-selectors');
-        var inlineSelectors = document.querySelector('.jb-inline-selectors');
+        var inlineCurrencySelector = document.querySelector('.jb-inline-selectors .currency-selector');
 
         if (headerLinksWrapper && drawerAccountLinks && !drawerAccountLinks.children.length) {
             var clonedLinks = headerLinksWrapper.cloneNode(true);
@@ -476,8 +481,8 @@
 
         cloneForDrawer(selectorWrapper, drawerSelectors);
 
-        if (drawerSelectors && !drawerSelectors.querySelector('.currency-selector')) {
-            cloneForDrawer(inlineSelectors, drawerSelectors);
+        if (drawerSelectors && inlineCurrencySelector && !drawerSelectors.querySelector('.currency-selector')) {
+            cloneForDrawer(inlineCurrencySelector, drawerSelectors, true);
         }
 
         if (drawerSelectors) {

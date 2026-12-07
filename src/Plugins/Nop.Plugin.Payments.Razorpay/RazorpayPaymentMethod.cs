@@ -13,7 +13,6 @@ using Nop.Services.Payments;
 using Nop.Services.Plugins;
 using Nop.Plugin.Payments.Razorpay.Components;
 using Nop.Services.Common;
-using Nop.Services.Directory;
 using Nop.Services.Logging;
 
 namespace Nop.Plugin.Payments.Razorpay;
@@ -28,7 +27,6 @@ public class RazorpayPaymentMethod : BasePlugin, IPaymentMethod
     private readonly IOrderTotalCalculationService _orderTotalCalculationService;
     private readonly IGenericAttributeService _genericAttributeService;
     private readonly IWorkContext _workContext;
-    private readonly ICurrencyService _currencyService;
     private readonly ILogger _logger;
 
     public RazorpayPaymentMethod(
@@ -40,7 +38,6 @@ public class RazorpayPaymentMethod : BasePlugin, IPaymentMethod
         IOrderTotalCalculationService orderTotalCalculationService,
         IGenericAttributeService genericAttributeService,
         IWorkContext workContext,
-        ICurrencyService currencyService,
         ILogger logger)
     {
         _settingService = settingService;
@@ -51,7 +48,6 @@ public class RazorpayPaymentMethod : BasePlugin, IPaymentMethod
         _orderTotalCalculationService = orderTotalCalculationService;
         _genericAttributeService = genericAttributeService;
         _workContext = workContext;
-        _currencyService = currencyService;
         _logger = logger;
     }
 
@@ -160,6 +156,7 @@ public class RazorpayPaymentMethod : BasePlugin, IPaymentMethod
 
             var serverOrderAmount = await _genericAttributeService.GetAttributeAsync<decimal>(customer, RazorpayDefaults.RazorpayOrderAmountAttribute, storeId);
             var serverOrderCurrency = await _genericAttributeService.GetAttributeAsync<string>(customer, RazorpayDefaults.RazorpayOrderCurrencyAttribute, storeId);
+            var serverOrderPrimaryTotal = await _genericAttributeService.GetAttributeAsync<decimal>(customer, RazorpayDefaults.RazorpayOrderPrimaryTotalAttribute, storeId);
 
             if (!payment.Currency.Equals(serverOrderCurrency, StringComparison.OrdinalIgnoreCase))
             {
@@ -168,20 +165,16 @@ public class RazorpayPaymentMethod : BasePlugin, IPaymentMethod
                 return result;
             }
 
-            var orderCurrency = await _currencyService.GetCurrencyByCodeAsync(serverOrderCurrency);
-            if (orderCurrency == null)
+            if (payment.Amount != serverOrderAmount)
             {
-                await _logger.WarningAsync($"Razorpay ProcessPayment: Currency mismatch. PaymentCurrency: {payment.Currency}, ServerCurrency: {serverOrderCurrency}, CustomerId: {customer.Id}, StoreId: {storeId}");
-                result.AddError(await _localizationService.GetResourceAsync("Plugins.Payments.Razorpay.CurrencyMismatch"));
+                await _logger.WarningAsync($"Razorpay ProcessPayment: Amount mismatch. PaymentAmount: {payment.Amount}, ExpectedAmount: {serverOrderAmount}, ServerAmount: {serverOrderAmount}, CustomerId: {customer.Id}, StoreId: {storeId}");
+                result.AddError(await _localizationService.GetResourceAsync("Plugins.Payments.Razorpay.AmountMismatch"));
                 return result;
             }
 
-            var orderTotalInWorkingCurrency = await _currencyService.ConvertFromPrimaryStoreCurrencyAsync(processPaymentRequest.OrderTotal, orderCurrency);
-            var expectedAmountInSubunits = Math.Round(orderTotalInWorkingCurrency * 100, 0);
-
-            if (payment.Amount != expectedAmountInSubunits || payment.Amount != serverOrderAmount)
+            if (processPaymentRequest.OrderTotal != serverOrderPrimaryTotal)
             {
-                await _logger.WarningAsync($"Razorpay ProcessPayment: Amount mismatch. PaymentAmount: {payment.Amount}, ExpectedAmount: {expectedAmountInSubunits}, ServerAmount: {serverOrderAmount}, CustomerId: {customer.Id}, StoreId: {storeId}");
+                await _logger.WarningAsync($"Razorpay ProcessPayment: Amount mismatch. OrderTotal: {processPaymentRequest.OrderTotal}, ExpectedOrderTotal: {serverOrderPrimaryTotal}, CustomerId: {customer.Id}, StoreId: {storeId}");
                 result.AddError(await _localizationService.GetResourceAsync("Plugins.Payments.Razorpay.AmountMismatch"));
                 return result;
             }
@@ -194,6 +187,7 @@ public class RazorpayPaymentMethod : BasePlugin, IPaymentMethod
                 await _genericAttributeService.SaveAttributeAsync<string>(customer, RazorpayDefaults.RazorpayOrderIdAttribute, string.Empty, storeId);
                 await _genericAttributeService.SaveAttributeAsync<decimal?>(customer, RazorpayDefaults.RazorpayOrderAmountAttribute, null, storeId);
                 await _genericAttributeService.SaveAttributeAsync<string>(customer, RazorpayDefaults.RazorpayOrderCurrencyAttribute, string.Empty, storeId);
+                await _genericAttributeService.SaveAttributeAsync<decimal?>(customer, RazorpayDefaults.RazorpayOrderPrimaryTotalAttribute, null, storeId);
             }
             else
             {

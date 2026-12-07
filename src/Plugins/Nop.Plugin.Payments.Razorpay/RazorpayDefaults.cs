@@ -1,4 +1,4 @@
-namespace Nop.Plugin.Payments.Razorpay;
+﻿namespace Nop.Plugin.Payments.Razorpay;
 
 public static class RazorpayDefaults
 {
@@ -9,4 +9,5 @@ public static class RazorpayDefaults
     public static string RazorpaySignatureAttribute => "RazorpaySignature";
     public static string RazorpayOrderAmountAttribute => "RazorpayOrderAmount";
     public static string RazorpayOrderCurrencyAttribute => "RazorpayOrderCurrency";
+    public static string RazorpayOrderPrimaryTotalAttribute => "RazorpayOrderPrimaryTotal";
 }

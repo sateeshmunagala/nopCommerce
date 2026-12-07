@@ -264,6 +264,7 @@ public class RazorpayPublicController : BasePublicController
             await _genericAttributeService.SaveAttributeAsync(customer, RazorpayDefaults.RazorpayOrderIdAttribute, razorpayOrderId, store.Id);
             await _genericAttributeService.SaveAttributeAsync(customer, RazorpayDefaults.RazorpayOrderAmountAttribute, amountInSubunits, store.Id);
             await _genericAttributeService.SaveAttributeAsync(customer, RazorpayDefaults.RazorpayOrderCurrencyAttribute, currencyCode, store.Id);
+            await _genericAttributeService.SaveAttributeAsync(customer, RazorpayDefaults.RazorpayOrderPrimaryTotalAttribute, shoppingCartTotal.Value, store.Id);
 
             await LogPaymentMethodSnapshotAsync(customer, store.Id, "CreateOrderResponse");
 
