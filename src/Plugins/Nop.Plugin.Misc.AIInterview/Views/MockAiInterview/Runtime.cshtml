@@ -536,10 +536,11 @@
         const recordingAudioBitsPerSecond = clampNumber(config.recordingAudioBitsPerSecond, 64000, 32000, 128000);
         const recordingUploadTimeoutMs = clampNumber(config.recordingUploadTimeoutMs, 120000, 5000, 300000);
         const minimumFinalizationWaitMs = recordingUploadTimeoutMs + 5000;
+        const worstCaseUploadMs = Math.min(300000, Math.max(recordingUploadTimeoutMs, Math.ceil(recordingUploadMaxBytes / 250)));
         const finalizationUpperBoundMs = Math.max(45000, minimumFinalizationWaitMs);
         const receivedFinalizationWaitTimeoutMs = clampNumber(config.finalizationWaitTimeoutMs, 10000, 5000, finalizationUpperBoundMs);
         const completionUploadTimeoutMismatch = receivedFinalizationWaitTimeoutMs < minimumFinalizationWaitMs;
-        const finalizationWaitTimeoutMs = Math.max(receivedFinalizationWaitTimeoutMs, minimumFinalizationWaitMs);
+        const finalizationWaitTimeoutMs = Math.max(receivedFinalizationWaitTimeoutMs, minimumFinalizationWaitMs, worstCaseUploadMs * 2 + 10000);
         const recordingSourceModeValues = ['ScreenPreferred', 'CameraOnly', 'ScreenOnly', 'ScreenAndCamera'];
         const recordingSourceMode = recordingSourceModeValues.includes(config.recordingSourceMode) ? config.recordingSourceMode : 'ScreenPreferred';
         const debugRuntime = new URLSearchParams(window.location.search).get('debugRuntime') === '1';

@@ -2181,7 +2181,11 @@ public class MockAiInterviewController : BasePluginController
                 }
             }
 
-            return Json(new { success = false, message = "The upload was interrupted before reaching the server.", reasonCode });
+            var message = reasonCode is "request-aborted" or "form-empty"
+                ? "The upload was interrupted before reaching the server."
+                : "The recording upload token is missing or blank.";
+
+            return Json(new { success = false, message, reasonCode });
         }
 
         var result = await _interviewRuntimeService.UploadRecordingAsync(token, recording);
