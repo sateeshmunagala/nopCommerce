@@ -13,6 +13,7 @@
 
 @{
     Layout = "_ColumnsOne";
+    ViewData["ShowPricingCurrencySelector"] = true;
 
     NopHtml.AddTitleParts(!string.IsNullOrEmpty(Model.MetaTitle) ? Model.MetaTitle : Model.Name);
     NopHtml.AddMetaDescriptionParts(Model.MetaDescription);

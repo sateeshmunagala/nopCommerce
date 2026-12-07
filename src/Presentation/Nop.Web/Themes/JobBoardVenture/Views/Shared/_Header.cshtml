@@ -16,7 +16,11 @@
 @{
     var currentStore = await storeContext.GetCurrentStoreAsync();
     var taxSelector = await Component.InvokeAsync(typeof(TaxTypeSelectorViewComponent));
-    var currencySelector = await Component.InvokeAsync(typeof(CurrencySelectorViewComponent));
+    IHtmlContent currencySelector = new HtmlString(string.Empty);
+    if (ViewData["ShowPricingCurrencySelector"] is true)
+    {
+        currencySelector = await Component.InvokeAsync(typeof(CurrencySelectorViewComponent));
+    }
     var languageSelector = await Component.InvokeAsync(typeof(LanguageSelectorViewComponent));
     var selectorWidgets = await Component.InvokeAsync(typeof(WidgetViewComponent), new { widgetZone = PublicWidgetZones.HeaderSelectors });
     var hasHeaderSelectors = HasVisibleContent(taxSelector) ||
