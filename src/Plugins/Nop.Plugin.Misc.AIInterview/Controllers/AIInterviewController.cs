@@ -1541,7 +1541,7 @@ public class AIInterviewController : BasePluginController
         return RedirectToRoute(AIInterviewDefaults.InstituteDashboardRouteName, new { tab = AIInterviewDefaults.InstituteCreditsTabKey });
     }
 
-    public virtual async Task<IActionResult> InstituteApplicantLedger
+    public virtual async Task<IActionResult> InstituteApplicantLedger(int applicantCustomerId, int page = 1, int pageSize = 12)
     {
         if (!_aiInterviewSettings.Enabled)
             return RedirectToRoute("Homepage");

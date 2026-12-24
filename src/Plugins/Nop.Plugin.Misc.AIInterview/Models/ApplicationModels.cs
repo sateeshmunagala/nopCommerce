@@ -146,7 +146,7 @@ public record CreditActivityModel : BaseNopModel
     public bool IsEmployerView { get; set; }
 }
 
-public record MyActivityPagerModel
+public record MyActivityPagerModel : BaseNopModel
 {
     public int Page { get; set; }
     public int PageSize { get; set; }
@@ -389,7 +389,7 @@ public record EmployerDashboardPageModel : BaseNopModel
     public CreditActivityModel Credits { get; set; } = new();
 }
 
-public record GenerateJobDescriptionModel
+public record GenerateJobDescriptionModel : BaseNopModel
 {
     public string JobTitle { get; set; }
     public string Keywords { get; set; }
