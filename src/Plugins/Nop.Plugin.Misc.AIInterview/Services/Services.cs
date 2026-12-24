@@ -370,7 +370,7 @@ public class InterviewSessionService : IInterviewSessionService
     private readonly IServiceProvider _serviceProvider;
     private readonly IInstituteStoreService _instituteStoreService;
 
-    public InterviewSessionService
+    public InterviewSessionService(IRepository<InterviewSession> sessionRepository,
         ICustomerService customerService,
         IApplicationService applicationService,
         Nop.Services.Catalog.IProductService productService,
@@ -421,7 +421,7 @@ public class InterviewSessionService : IInterviewSessionService
         _instituteStoreService = instituteStoreService;
     }
 
-    public async Task SendInterviewCompletionNotificationAsync
+    public async Task SendInterviewCompletionNotificationAsync(InterviewSession session, int languageId)
     {
         var store = await _storeContext.GetCurrentStoreAsync();
         if (store == null) return;
@@ -1623,7 +1623,7 @@ public class InterviewStartCreditService : IInterviewStartCreditService
         _instituteStoreService = instituteStoreService;
     }
 
-    public async Task<InterviewCreditEligibilityResult> CheckEligibilityAsync
+    public async Task<InterviewCreditEligibilityResult> CheckEligibilityAsync(InterviewSession session)
     {
         if (session == null || session.Id <= 0)
             return new InterviewCreditEligibilityResult { Eligible = false };
@@ -2367,7 +2367,7 @@ public class CreditDepositNotificationService : ICreditDepositNotificationServic
         _instituteStoreService = instituteStoreService;
     }
 
-    public async Task SendCreditDepositedNotificationAsync
+    public async Task SendCreditDepositedNotificationAsync(CreditDepositNotificationRequest request)
     {
         if (request == null || request.CustomerId <= 0 || request.CreditsDeposited <= 0)
             return;
