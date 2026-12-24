@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Nop.Plugin.Misc.AIInterview;
 using Nop.Web.Framework.Models;
@@ -33,6 +33,17 @@ public record AIInterviewConfigureModel : BaseNopModel
     [NopResourceDisplayName("Plugins.Misc.AIInterview.Admin.Configure.MockInterviewQuestionCount")]
     [Range(1, 10)]
     public int MockInterviewQuestionCount { get; set; } = 5;
+
+    public IList<InstituteStoreMappingModel> InstituteStores { get; set; } = new List<InstituteStoreMappingModel>();
+    public IList<SelectListItem> AvailableInstituteVendors { get; set; } = new List<SelectListItem>();
+}
+
+public record InstituteStoreMappingModel
+{
+    public int StoreId { get; set; }
+    public string StoreName { get; set; }
+    public string StoreUrl { get; set; }
+    public int InstituteVendorId { get; set; }
 }
 
 public record AiServiceSettingsModel : BaseNopModel

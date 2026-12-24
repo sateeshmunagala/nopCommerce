@@ -1356,8 +1356,18 @@ public class AIInterviewController : BasePluginController
         return AIInterviewDefaults.InstituteDashboardNavigationTab;
     }
 
+    protected virtual IInstituteStoreService GetInstituteStoreServiceOrNull()
+    {
+        return HttpContext?.RequestServices?.GetService(typeof(IInstituteStoreService)) as IInstituteStoreService;
+    }
+
     protected virtual async Task<string> BuildInstituteJoinUrlAsync(Customer customer)
     {
+        var instituteStoreService = GetInstituteStoreServiceOrNull();
+        var instituteStore = instituteStoreService == null ? null : await instituteStoreService.GetStoreForInstituteVendorAsync(customer.VendorId);
+        if (!string.IsNullOrWhiteSpace(instituteStore?.Url))
+            return $"{instituteStore.Url.TrimEnd('/')}/register";
+
         var vendor = _vendorService != null
             ? await _vendorService.GetVendorByIdAsync(customer.VendorId)
             : null;
@@ -3408,6 +3418,29 @@ public class AIInterviewController : BasePluginController
         return RedirectToRoute(AIInterviewDefaults.EmployerDashboardRouteName, new { tab = AIInterviewDefaults.EmployerDashboardJobsTabKey });
     }
 
+    protected virtual async Task LimitNewJobToPublicStoresAsync(Product product)
+    {
+        var instituteStoreService = GetInstituteStoreServiceOrNull();
+        var storeService = HttpContext?.RequestServices?.GetService(typeof(IStoreService)) as IStoreService;
+        var storeMappingService = HttpContext?.RequestServices?.GetService(typeof(IStoreMappingService)) as IStoreMappingService;
+        if (instituteStoreService == null || storeService == null || storeMappingService == null)
+            return;
+
+        var mappings = await instituteStoreService.GetStoreInstituteMappingsAsync();
+        if (mappings.Count == 0)
+            return;
+
+        var publicStores = (await storeService.GetAllStoresAsync()).Where(store => !mappings.ContainsKey(store.Id)).ToList();
+        if (publicStores.Count == 0)
+            return;
+
+        foreach (var store in publicStores)
+            await storeMappingService.InsertStoreMappingAsync(product, store.Id);
+
+        product.LimitedToStores = true;
+        await _productService.UpdateProductAsync(product);
+    }
+
     protected virtual async Task<IActionResult> SaveVendorJobAsync(VendorJobModel model, Product existingProduct = null)
     {
         NormalizeVendorJobModel(model);
@@ -3482,7 +3515,10 @@ public class AIInterviewController : BasePluginController
         if (isEditMode)
             await _productService.UpdateProductAsync(product);
         else
+        {
             await _productService.InsertProductAsync(product);
+            await LimitNewJobToPublicStoresAsync(product);
+        }
 
         await SaveJobSalaryAttributesAsync(product, model);
         await ReplaceVendorJobSpecificationAttributesAsync(product, model, salaryRangeOptionId);

@@ -368,8 +368,9 @@ public class InterviewSessionService : IInterviewSessionService
     private readonly IPictureService _pictureService;
     private readonly IAddressService _addressService;
     private readonly IServiceProvider _serviceProvider;
+    private readonly IInstituteStoreService _instituteStoreService;
 
-    public InterviewSessionService(IRepository<InterviewSession> sessionRepository,
+    public InterviewSessionService
         ICustomerService customerService,
         IApplicationService applicationService,
         Nop.Services.Catalog.IProductService productService,
@@ -391,7 +392,8 @@ public class InterviewSessionService : IInterviewSessionService
         IRepository<GenericAttribute> genericAttributeRepository = null,
         IPictureService pictureService = null,
         IAddressService addressService = null,
-        IServiceProvider serviceProvider = null)
+        IServiceProvider serviceProvider = null,
+        IInstituteStoreService instituteStoreService = null)
     {
         _sessionRepository = sessionRepository;
         _customerService = customerService;
@@ -416,14 +418,24 @@ public class InterviewSessionService : IInterviewSessionService
         _pictureService = pictureService;
         _addressService = addressService;
         _serviceProvider = serviceProvider;
+        _instituteStoreService = instituteStoreService;
     }
 
-    public async Task SendInterviewCompletionNotificationAsync(InterviewSession session, int languageId)
+    public async Task SendInterviewCompletionNotificationAsync
     {
         var store = await _storeContext.GetCurrentStoreAsync();
         if (store == null) return;
         var customer = await _customerService.GetCustomerByIdAsync(session.CustomerId);
         if (customer == null) return;
+
+        var applicantStore = store;
+        var applicantStoreLocation = (_webHelper.GetStoreLocation() ?? string.Empty).TrimEnd('/');
+        if (_instituteStoreService != null)
+        {
+            var notificationStore = await _instituteStoreService.GetNotificationStoreAsync(customer);
+            applicantStore = notificationStore.Store ?? store;
+            applicantStoreLocation = notificationStore.StoreLocation;
+        }
 
         var jobTitle = "Practice Interview";
         Vendor vendor = null;
@@ -476,9 +488,13 @@ public class InterviewSessionService : IInterviewSessionService
             ? $"{storeLocation}/aiinterview/report/{session.Id}"
             : $"{storeLocation}/aiinterview/report/share/{reportShareToken}";
         var candidateDashboardUrl = $"{storeLocation}/my-activity";
+        var applicantReportUrl = string.IsNullOrWhiteSpace(reportShareToken)
+            ? $"{applicantStoreLocation}/aiinterview/report/{session.Id}"
+            : $"{applicantStoreLocation}/aiinterview/report/share/{reportShareToken}";
+        var applicantDashboardUrl = $"{applicantStoreLocation}/my-activity";
 
         // Applicant Notification
-        var applicantTemplates = await _messageTemplateService.GetMessageTemplatesByNameAsync("AIInterview.ApplicantInterviewCompletion", store.Id);
+        var applicantTemplates = await _messageTemplateService.GetMessageTemplatesByNameAsync("AIInterview.ApplicantInterviewCompletion", applicantStore.Id);
         var applicantTemplate = applicantTemplates.FirstOrDefault();
         if (applicantTemplate != null)
         {
@@ -487,6 +503,7 @@ public class InterviewSessionService : IInterviewSessionService
             if (emailAccount != null)
             {
                 var tokens = new List<Nop.Services.Messages.Token>();
+                await _messageTokenProvider.AddStoreTokensAsync(tokens, applicantStore, emailAccount, languageId);
                 await _messageTokenProvider.AddCustomerTokensAsync(tokens, customer);
                 tokens.Add(new Nop.Services.Messages.Token("AIInterview.JobTitle", jobTitle));
                 tokens.Add(new Nop.Services.Messages.Token("AIInterview.OverallScore", session.Score.ToString("N2")));
@@ -495,9 +512,9 @@ public class InterviewSessionService : IInterviewSessionService
                 tokens.Add(new Nop.Services.Messages.Token("AIInterview.InterviewName", jobTitle));
                 tokens.Add(new Nop.Services.Messages.Token("AIInterview.ApplicantName", applicantName));
                 tokens.Add(new Nop.Services.Messages.Token("AIInterview.CompletionTimestamp", applicantCompletionTimestamp));
-                tokens.Add(new Nop.Services.Messages.Token("AIInterview.ReportUrl", reportUrl));
-                tokens.Add(new Nop.Services.Messages.Token("AIInterview.CandidateDashboardUrl", candidateDashboardUrl));
-                tokens.Add(new Nop.Services.Messages.Token("AIInterview.MyApplicationsUrl", $"{storeLocation}/aiinterview/my-applications"));
+                tokens.Add(new Nop.Services.Messages.Token("AIInterview.ReportUrl", applicantReportUrl));
+                tokens.Add(new Nop.Services.Messages.Token("AIInterview.CandidateDashboardUrl", applicantDashboardUrl));
+                tokens.Add(new Nop.Services.Messages.Token("AIInterview.MyApplicationsUrl", $"{applicantStoreLocation}/aiinterview/my-applications"));
 
                 await _workflowMessageService.SendNotificationAsync(applicantTemplate, emailAccount, languageId, tokens, customer.Email, customer.FirstName + " " + customer.LastName);
             }
@@ -542,7 +559,9 @@ public class InterviewSessionService : IInterviewSessionService
             applicantCompletionTimestamp,
             vendorCompletionTimestamp,
             reportUrl,
-            candidateDashboardUrl);
+            candidateDashboardUrl,
+            applicantReportUrl,
+            applicantDashboardUrl);
     }
 
     protected virtual async Task SendWhatsAppCompletionNotificationsAsync(
@@ -554,12 +573,16 @@ public class InterviewSessionService : IInterviewSessionService
         string applicantCompletionTimestamp,
         string vendorCompletionTimestamp,
         string reportUrl,
-        string candidateDashboardUrl)
+        string candidateDashboardUrl,
+        string applicantReportUrl = null,
+        string applicantDashboardUrl = null)
     {
         var whatsAppService = ResolveWhatsAppService();
         if (whatsAppService == null)
             return;
 
+        applicantReportUrl ??= reportUrl;
+        applicantDashboardUrl ??= candidateDashboardUrl;
         var commonTokens = new Dictionary<string, string>
         {
             ["InterviewName"] = interviewName ?? string.Empty,
@@ -578,16 +601,20 @@ public class InterviewSessionService : IInterviewSessionService
                     CustomerId = customer.Id,
                     PhoneNumber = customer.Phone,
                     MessageType = "AIInterview.ApplicantCompletion",
-                    MessageBody = $"Hi {applicantName}, your {interviewName} interview was completed on {applicantCompletionTimestamp}. Report: {reportUrl} Dashboard: {candidateDashboardUrl}",
+                    MessageBody = $"Hi {applicantName}, your {interviewName} interview was completed on {applicantCompletionTimestamp}. Report: {applicantReportUrl} Dashboard: {applicantDashboardUrl}",
                     TemplateParameters = new List<string>
                     {
                         interviewName ?? string.Empty,
                         applicantName ?? string.Empty,
                         applicantCompletionTimestamp ?? string.Empty,
-                        reportUrl ?? string.Empty,
-                        candidateDashboardUrl ?? string.Empty
+                        applicantReportUrl ?? string.Empty,
+                        applicantDashboardUrl ?? string.Empty
                     },
                     Tokens = new Dictionary<string, string>(commonTokens)
+                    {
+                        ["ReportUrl"] = applicantReportUrl,
+                        ["CandidateDashboardUrl"] = applicantDashboardUrl
+                    }
                 },
                 session.Id,
                 "applicant completion");
@@ -908,7 +935,8 @@ public class InterviewSessionService : IInterviewSessionService
         if (_applicationRepository == null ||
             _customerRepository == null ||
             _productRepository == null ||
-            _storeMappingRepository == null)
+            _storeMappingRepository == null ||
+            _genericAttributeRepository == null)
         {
             return new List<HomeTopPerformer>();
         }
@@ -916,6 +944,10 @@ public class InterviewSessionService : IInterviewSessionService
         var utcNow = DateTime.UtcNow;
         var completedFromUtc = utcNow.AddDays(-AIInterviewDefaults.HomepageTopPerformersFreshnessDays);
         var productEntityName = nameof(Product);
+        var instituteVendorId = _instituteStoreService == null ? 0 : await _instituteStoreService.GetInstituteVendorIdForStoreAsync(storeId);
+        var instituteVendorIdValue = instituteVendorId.ToString();
+        var instituteAttributes = _genericAttributeRepository.Table.Where(attribute =>
+            attribute.KeyGroup == nameof(Customer) && attribute.Key == AIInterviewDefaults.InstituteVendorIdAttributeKey);
 
         var eligibleQuery =
             from session in _sessionRepository.Table
@@ -934,12 +966,16 @@ public class InterviewSessionService : IInterviewSessionService
                 session.CompletedOnUtc.Value <= utcNow &&
                 customer.Active &&
                 !customer.Deleted &&
+                (instituteVendorId > 0
+                    ? instituteAttributes.Any(attribute => attribute.EntityId == customer.Id && attribute.Value == instituteVendorIdValue)
+                    : !instituteAttributes.Any(attribute => attribute.EntityId == customer.Id)) &&
                 product.Published &&
                 !product.Deleted &&
                 product.VisibleIndividually &&
                 (!product.AvailableStartDateTimeUtc.HasValue || product.AvailableStartDateTimeUtc.Value <= utcNow) &&
                 (!product.AvailableEndDateTimeUtc.HasValue || product.AvailableEndDateTimeUtc.Value >= utcNow) &&
-                (storeId <= 0 ||
+                (instituteVendorId > 0 ||
+                    storeId <= 0 ||
                     !product.LimitedToStores ||
                     _storeMappingRepository.Table.Any(storeMapping =>
                         storeMapping.EntityName == productEntityName &&
@@ -1553,6 +1589,7 @@ public class InterviewStartCreditService : IInterviewStartCreditService
     private readonly Nop.Services.Messages.IEmailAccountService _emailAccountService;
     private readonly EmailAccountSettings _emailAccountSettings;
     private readonly IStoreContext _storeContext;
+    private readonly IInstituteStoreService _instituteStoreService;
 
     public InterviewStartCreditService(
         IRepository<CreditWallet> walletRepository,
@@ -1567,7 +1604,8 @@ public class InterviewStartCreditService : IInterviewStartCreditService
         Nop.Services.Messages.IMessageTemplateService messageTemplateService,
         Nop.Services.Messages.IEmailAccountService emailAccountService,
         EmailAccountSettings emailAccountSettings,
-        IStoreContext storeContext)
+        IStoreContext storeContext,
+        IInstituteStoreService instituteStoreService = null)
     {
         _walletRepository = walletRepository;
         _ledgerRepository = ledgerRepository;
@@ -1582,9 +1620,10 @@ public class InterviewStartCreditService : IInterviewStartCreditService
         _emailAccountService = emailAccountService;
         _emailAccountSettings = emailAccountSettings;
         _storeContext = storeContext;
+        _instituteStoreService = instituteStoreService;
     }
 
-    public async Task<InterviewCreditEligibilityResult> CheckEligibilityAsync(InterviewSession session)
+    public async Task<InterviewCreditEligibilityResult> CheckEligibilityAsync
     {
         if (session == null || session.Id <= 0)
             return new InterviewCreditEligibilityResult { Eligible = false };
@@ -1745,7 +1784,10 @@ public class InterviewStartCreditService : IInterviewStartCreditService
             if (chargedCustomer == null || string.IsNullOrWhiteSpace(chargedCustomer.Email) || !CommonHelper.IsValidEmail(chargedCustomer.Email))
                 throw new InvalidOperationException("The charged customer does not have a valid refund notification email address.");
 
-            var store = await _storeContext.GetCurrentStoreAsync();
+            var currentStore = await _storeContext.GetCurrentStoreAsync();
+            var store = _instituteStoreService == null
+                ? currentStore
+                : (await _instituteStoreService.GetNotificationStoreAsync(chargedCustomer)).Store ?? currentStore;
             var storeId = store?.Id ?? 0;
             var languageId = store?.DefaultLanguageId ?? 0;
             var templates = await _messageTemplateService.GetMessageTemplatesByNameAsync(RefundNotificationTemplateName, storeId);
@@ -2293,6 +2335,7 @@ public class CreditDepositNotificationService : ICreditDepositNotificationServic
     private readonly IWebHelper _webHelper;
     private readonly ILogger<CreditDepositNotificationService> _logger;
     private readonly AIInterviewSettings _settings;
+    private readonly IInstituteStoreService _instituteStoreService;
 
     public CreditDepositNotificationService(
         ICustomerService customerService,
@@ -2306,7 +2349,8 @@ public class CreditDepositNotificationService : ICreditDepositNotificationServic
         IStoreContext storeContext,
         IWebHelper webHelper,
         ILogger<CreditDepositNotificationService> logger,
-        AIInterviewSettings settings = null)
+        AIInterviewSettings settings = null,
+        IInstituteStoreService instituteStoreService = null)
     {
         _customerService = customerService;
         _walletRepository = walletRepository;
@@ -2320,9 +2364,10 @@ public class CreditDepositNotificationService : ICreditDepositNotificationServic
         _webHelper = webHelper;
         _logger = logger;
         _settings = settings;
+        _instituteStoreService = instituteStoreService;
     }
 
-    public async Task SendCreditDepositedNotificationAsync(CreditDepositNotificationRequest request)
+    public async Task SendCreditDepositedNotificationAsync
     {
         if (request == null || request.CustomerId <= 0 || request.CreditsDeposited <= 0)
             return;
@@ -2334,6 +2379,13 @@ public class CreditDepositNotificationService : ICreditDepositNotificationServic
                 return;
 
             var store = await _storeContext.GetCurrentStoreAsync();
+            var storeLocation = (_webHelper.GetStoreLocation() ?? string.Empty).TrimEnd('/');
+            if (_instituteStoreService != null)
+            {
+                var notificationStore = await _instituteStoreService.GetNotificationStoreAsync(customer);
+                store = notificationStore.Store ?? store;
+                storeLocation = notificationStore.StoreLocation;
+            }
             var storeId = store?.Id ?? 0;
             var languageId = store?.DefaultLanguageId ?? 0;
 
@@ -2361,7 +2413,6 @@ public class CreditDepositNotificationService : ICreditDepositNotificationServic
                         entry.TransactionType == "Withdrawal")
                     .Sum(entry => -entry.Amount);
 
-            var storeLocation = (_webHelper.GetStoreLocation() ?? string.Empty).TrimEnd('/');
             var creditPagePath = string.IsNullOrWhiteSpace(_settings?.CreditPageUrl)
                 ? AIInterviewDefaults.DefaultCreditPurchasePageUrl
                 : _settings.CreditPageUrl;

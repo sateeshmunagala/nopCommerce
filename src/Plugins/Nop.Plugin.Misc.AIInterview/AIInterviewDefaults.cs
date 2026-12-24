@@ -111,6 +111,7 @@ public static class AIInterviewDefaults
     public static string InstituteCandidatesRouteName => "Plugin.Misc.AIInterview.InstituteCandidates";
     public static string InstituteCreditsRouteName => "Plugin.Misc.AIInterview.InstituteCredits";
     public static string InstituteVendorIdAttributeKey => "AIInterview.InstituteVendorId";
+    public static string StoreInstituteVendorIdSettingKey => "aiinterview.storeinstitutevendorid";
     public static string InstituteRegistrationCookieName => "ai_inst";
     public static string InstituteCreditAllotRouteName => "Plugin.Misc.AIInterview.InstituteCreditAllot";
     public static string InstituteJoinRouteName => "Plugin.Misc.AIInterview.InstituteJoin";

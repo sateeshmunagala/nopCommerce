@@ -1,4 +1,5 @@
 @model Nop.Plugin.Misc.AIInterview.Models.AIInterviewConfigureModel
+@using Microsoft.AspNetCore.Mvc.Rendering
 @using Nop.Plugin.Misc.AIInterview
 @{
     Layout = "_AdminLayout";
@@ -64,6 +65,25 @@
                     <div class="card-header">@T("Plugins.Misc.AIInterview.Admin.Configure.CreditPack")</div>
                     <div class="card-body aiinterview-admin-copy">
                         <p>@T("Plugins.Misc.AIInterview.Admin.MockConfigure.CreditPack.Body")</p>
+                    </div>
+                </div>
+                <div class="card card-default aiinterview-admin-card">
+                    <div class="card-header">Institute stores</div>
+                    <div class="card-body aiinterview-admin-copy">
+                        <p>Map an institute (vendor) to its own store / sub-domain. Students who register on that store are linked to the institute automatically, and its students' data is shown only on that store. Stores left as Public store are public.</p>
+                        <table class="table">
+                            <thead><tr><th>Store</th><th>URL</th><th>Institute</th></tr></thead>
+                            <tbody>
+                            @for (var i = 0; i < Model.InstituteStores.Count; i++)
+                            {
+                                <tr>
+                                    <td>@Model.InstituteStores[i].StoreName<input type="hidden" asp-for="InstituteStores[i].StoreId" /></td>
+                                    <td>@Model.InstituteStores[i].StoreUrl</td>
+                                    <td><select asp-for="InstituteStores[i].InstituteVendorId" class="form-control" asp-items="@(Model.AvailableInstituteVendors.Select(item => new SelectListItem(item.Text, item.Value, item.Value == Model.InstituteStores[i].InstituteVendorId.ToString())))"></select></td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             </div>

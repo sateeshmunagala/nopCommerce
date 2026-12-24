@@ -1,4 +1,5 @@
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Rendering;
 using Nop.Core;
 using Nop.Plugin.Misc.AIInterview;
 using Nop.Plugin.Misc.AIInterview.Models;
@@ -6,6 +7,8 @@ using Nop.Plugin.Misc.AIInterview.Services;
 using Nop.Services.Configuration;
 using Nop.Services.Localization;
 using Nop.Services.Messages;
+using Nop.Services.Stores;
+using Nop.Services.Vendors;
 using Nop.Web.Framework;
 using Nop.Web.Framework.Controllers;
 using Nop.Web.Framework.Mvc.Filters;
@@ -25,6 +28,9 @@ public class MockAiInterviewAdminController : BasePluginController
     private readonly ISettingService _settingService;
     private readonly AIInterviewSettings _aiInterviewSettings;
     private readonly MockAIInterviewSettings _mockAIInterviewSettings;
+    private readonly IInstituteStoreService _instituteStoreService;
+    private readonly IStoreService _storeService;
+    private readonly IVendorService _vendorService;
 
     public MockAiInterviewAdminController(ICreditService creditService,
         ISponsorInviteService inviteService,
@@ -33,7 +39,10 @@ public class MockAiInterviewAdminController : BasePluginController
         IWorkContext workContext,
         ISettingService settingService,
         AIInterviewSettings aiInterviewSettings,
-        MockAIInterviewSettings mockAIInterviewSettings)
+        MockAIInterviewSettings mockAIInterviewSettings,
+        IInstituteStoreService instituteStoreService,
+        IStoreService storeService,
+        IVendorService vendorService)
     {
         _creditService = creditService;
         _inviteService = inviteService;
@@ -43,6 +52,9 @@ public class MockAiInterviewAdminController : BasePluginController
         _settingService = settingService;
         _aiInterviewSettings = aiInterviewSettings;
         _mockAIInterviewSettings = mockAIInterviewSettings;
+        _instituteStoreService = instituteStoreService;
+        _storeService = storeService;
+        _vendorService = vendorService;
     }
 
     protected async Task<string> GetLocalizedTextAsync(string resourceKey, string defaultValue)
@@ -67,53 +79,86 @@ public class MockAiInterviewAdminController : BasePluginController
         return Math.Clamp(questionCount <= 0 ? 5 : questionCount, 1, 10);
     }
 
-    protected AIInterviewConfigureModel PrepareConfigureModel()
+    protected async Task<AIInterviewConfigureModel> PrepareConfigureModelAsync(AIInterviewConfigureModel model = null)
     {
-        return new AIInterviewConfigureModel
+        model ??= new AIInterviewConfigureModel
         {
             Enabled = _aiInterviewSettings.Enabled,
             MockInterviewQuestionCount = NormalizeMockInterviewQuestionCount(_aiInterviewSettings.MockInterviewQuestionCount)
         };
+
+        var mappings = await _instituteStoreService.GetStoreInstituteMappingsAsync();
+        model.InstituteStores = (await _storeService.GetAllStoresAsync()).Select(store => new InstituteStoreMappingModel
+        {
+            StoreId = store.Id,
+            StoreName = store.Name,
+            StoreUrl = store.Url,
+            InstituteVendorId = mappings.TryGetValue(store.Id, out var vendorId) ? vendorId : 0
+        }).ToList();
+        model.AvailableInstituteVendors = new List<SelectListItem> { new("Public store (no institute)", "0") };
+        foreach (var vendor in await _vendorService.GetAllVendorsAsync(showHidden: true))
+            model.AvailableInstituteVendors.Add(new SelectListItem($"{vendor.Name} (vendor #{vendor.Id}){(vendor.Active ? string.Empty : " - inactive")}", vendor.Id.ToString()));
+
+        return model;
     }
 
-    public IActionResult Configure()
+    protected async Task<bool> SaveInstituteStoreMappingsAsync(AIInterviewConfigureModel model)
     {
-        return View("~/Plugins/Misc.AIInterview/Views/MockAiInterviewAdmin/Configure.cshtml", PrepareConfigureModel());
+        var rows = model.InstituteStores.Where(row => row.StoreId > 0).ToList();
+        if (rows.Where(row => row.InstituteVendorId > 0).GroupBy(row => row.InstituteVendorId).Any(group => group.Count() > 1))
+        {
+            _notificationService.ErrorNotification("An institute can be mapped to only one store.");
+            return false;
+        }
+
+        foreach (var row in rows)
+            await _instituteStoreService.SetInstituteVendorIdForStoreAsync(row.StoreId, 0);
+        foreach (var row in rows.Where(row => row.InstituteVendorId > 0))
+            await _instituteStoreService.SetInstituteVendorIdForStoreAsync(row.StoreId, row.InstituteVendorId);
+
+        return true;
+    }
+
+    public async Task<IActionResult> Configure()
+    {
+        return View("~/Plugins/Misc.AIInterview/Views/MockAiInterviewAdmin/Configure.cshtml", await PrepareConfigureModelAsync());
     }
 
     [HttpPost]
     public async Task<IActionResult> Configure(AIInterviewConfigureModel model)
     {
         if (!ModelState.IsValid)
-            return View("~/Plugins/Misc.AIInterview/Views/MockAiInterviewAdmin/Configure.cshtml", model);
+            return View("~/Plugins/Misc.AIInterview/Views/MockAiInterviewAdmin/Configure.cshtml", await PrepareConfigureModelAsync(model));
 
         var settings = await _settingService.LoadSettingAsync<AIInterviewSettings>() ?? _aiInterviewSettings;
         settings.Enabled = model.Enabled;
         await _settingService.SaveSettingAsync(settings, x => x.Enabled, 0, false);
         await _settingService.ClearCacheAsync();
 
-        _notificationService.SuccessNotification(await _localizationService.GetResourceAsync("Admin.Plugins.Saved"));
+        if (await SaveInstituteStoreMappingsAsync(model))
+            _notificationService.SuccessNotification(await _localizationService.GetResourceAsync("Admin.Plugins.Saved"));
 
         return RedirectToRoute(AIInterviewDefaults.ConfigurationRouteName);
     }
 
-    public IActionResult MockConfigure()
+    public async Task<IActionResult> MockConfigure()
     {
-        return View("~/Plugins/Misc.AIInterview/Views/MockAiInterviewAdmin/Configure.cshtml", PrepareConfigureModel());
+        return View("~/Plugins/Misc.AIInterview/Views/MockAiInterviewAdmin/Configure.cshtml", await PrepareConfigureModelAsync());
     }
 
     [HttpPost]
     public async Task<IActionResult> MockConfigure(AIInterviewConfigureModel model)
     {
         if (!ModelState.IsValid)
-            return View("~/Plugins/Misc.AIInterview/Views/MockAiInterviewAdmin/Configure.cshtml", model);
+            return View("~/Plugins/Misc.AIInterview/Views/MockAiInterviewAdmin/Configure.cshtml", await PrepareConfigureModelAsync(model));
 
         var settings = await _settingService.LoadSettingAsync<AIInterviewSettings>() ?? _aiInterviewSettings;
         settings.Enabled = model.Enabled;
         await _settingService.SaveSettingAsync(settings, x => x.Enabled, 0, false);
         await _settingService.ClearCacheAsync();
 
-        _notificationService.SuccessNotification(await _localizationService.GetResourceAsync("Admin.Plugins.Saved"));
+        if (await SaveInstituteStoreMappingsAsync(model))
+            _notificationService.SuccessNotification(await _localizationService.GetResourceAsync("Admin.Plugins.Saved"));
 
         return RedirectToRoute(AIInterviewDefaults.AdminMockConfigureRouteName);
     }

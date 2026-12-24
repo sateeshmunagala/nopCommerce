@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Builder;
+﻿using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -43,6 +43,7 @@ public class PluginNopStartup : INopStartup
         services.AddScoped<IJobRequirementService, JobRequirementService>();
         services.AddScoped<IJobProductAccessService, JobProductAccessService>();
         services.AddScoped<IAIInterviewJobDisplayService, AIInterviewJobDisplayService>();
+        services.AddScoped<IInstituteStoreService, InstituteStoreService>();
         services.Configure<FormOptions>(options =>
         {
             options.MultipartBodyLengthLimit = Math.Max(options.MultipartBodyLengthLimit, MockAiInterviewController.MaxRecordingUploadBytes);
