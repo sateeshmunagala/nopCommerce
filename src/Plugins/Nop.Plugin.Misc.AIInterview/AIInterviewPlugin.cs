@@ -2247,4 +2247,21 @@ internal static class AIInterviewRoleHelper
             string.Equals(role.SystemName?.Trim(), roleSystemName, StringComparison.OrdinalIgnoreCase)
             || string.Equals(role.Name?.Trim(), roleSystemName, StringComparison.OrdinalIgnoreCase)) == true;
     }
+
+    public static async Task<string> GetStaffDashboardRouteNameAsync(ICustomerService customerService, Customer customer)
+    {
+        if (customerService == null || customer == null)
+            return null;
+
+        var hasVendorAssociation = customer.VendorId > 0 || await customerService.IsVendorAsync(customer, true);
+        if (!hasVendorAssociation)
+            return null;
+
+        if (await IsInRoleAsync(customerService, customer, AIInterviewDefaults.InstituteCustomerRoleSystemName))
+            return AIInterviewDefaults.InstituteDashboardRouteName;
+        if (await IsInRoleAsync(customerService, customer, AIInterviewDefaults.EmployerCustomerRoleSystemName))
+            return AIInterviewDefaults.EmployerDashboardRouteName;
+
+        return null;
+    }
 }

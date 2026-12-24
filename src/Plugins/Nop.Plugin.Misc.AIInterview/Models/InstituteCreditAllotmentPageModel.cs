@@ -1,4 +1,4 @@
-namespace Nop.Plugin.Misc.AIInterview.Models;
+﻿namespace Nop.Plugin.Misc.AIInterview.Models;
 
 public record InstituteCreditCandidateModel
 {
@@ -34,4 +34,5 @@ public record InstituteDashboardPageModel
     public IList<InstituteCandidateModel> Candidates { get; init; } = new List<InstituteCandidateModel>();
     public string TransferMessage { get; init; }
     public bool TransferSucceeded { get; init; }
+    public CreditActivityModel Credits { get; init; } = new();
 }

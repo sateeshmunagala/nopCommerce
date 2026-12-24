@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Http;
+﻿using Microsoft.AspNetCore.Http;
 using Nop.Web.Framework.Models;
 using Nop.Web.Framework.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.Rendering;
@@ -143,9 +143,10 @@ public record CreditActivityModel : BaseNopModel
     public int TotalCount { get; set; }
     public int TotalPages { get; set; }
     public IList<MyActivityCreditLedgerRowModel> Entries { get; set; } = new List<MyActivityCreditLedgerRowModel>();
+    public bool IsEmployerView { get; set; }
 }
 
-public record MyActivityPagerModel : BaseNopModel
+public record MyActivityPagerModel
 {
     public int Page { get; set; }
     public int PageSize { get; set; }
@@ -385,9 +386,10 @@ public record EmployerDashboardPageModel : BaseNopModel
     public EmployerDashboardJobsTabModel Jobs { get; set; } = new();
     public ApplicationListModel Applications { get; set; } = new();
     public EmployerDashboardInvitesTabModel Invites { get; set; } = new();
+    public CreditActivityModel Credits { get; set; } = new();
 }
 
-public record GenerateJobDescriptionModel : BaseNopModel
+public record GenerateJobDescriptionModel
 {
     public string JobTitle { get; set; }
     public string Keywords { get; set; }

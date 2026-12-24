@@ -1,6 +1,7 @@
 @model InstituteDashboardPageModel
 
-<script>
+@* asp-location="None" keeps this script inline: htmx partial responses have no footer for nop's script bundling. *@
+<script asp-location="None">
     (function () {
         var activeTab = '@Model.ActiveTab';
 
@@ -20,7 +21,7 @@
 
         if (window.closeInstituteCreditModal) {
             window.closeInstituteCreditModal();
-        } else {
+        } else if (document.body) {
             document.body.classList.remove('institute-credit-modal-open');
         }
     })();
@@ -30,6 +31,11 @@
 {
     case var value when string.Equals(value, AIInterviewDefaults.InstituteCandidatesTabKey, StringComparison.Ordinal):
         @await Html.PartialAsync("~/Plugins/Misc.AIInterview/Views/Shared/_InstituteCandidatesTab.cshtml", Model)
+        break;
+    case var value when string.Equals(value, AIInterviewDefaults.InstituteCreditsTabKey, StringComparison.Ordinal):
+        <div class="institute-dashboard-tab-panel institute-dashboard-credits-panel">
+            @await Html.PartialAsync("~/Plugins/Misc.AIInterview/Views/Shared/_MyActivityCreditsContent.cshtml", Model.Credits)
+        </div>
         break;
     default:
         @await Html.PartialAsync("~/Plugins/Misc.AIInterview/Views/Shared/_InstituteDashboardSummaryTab.cshtml", Model)

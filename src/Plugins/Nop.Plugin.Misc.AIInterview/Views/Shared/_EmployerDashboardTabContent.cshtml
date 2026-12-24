@@ -13,6 +13,9 @@
         case var value when string.Equals(value, AIInterviewDefaults.EmployerDashboardInvitesTabKey, StringComparison.Ordinal):
             @await Html.PartialAsync("~/Plugins/Misc.AIInterview/Views/Shared/_EmployerDashboardInvitesContent.cshtml", Model.Invites)
             break;
+        case var value when string.Equals(value, AIInterviewDefaults.EmployerDashboardCreditsTabKey, StringComparison.Ordinal):
+            @await Html.PartialAsync("~/Plugins/Misc.AIInterview/Views/Shared/_MyActivityCreditsContent.cshtml", Model.Credits)
+            break;
         default:
             @await Html.PartialAsync("~/Plugins/Misc.AIInterview/Views/Shared/_EmployerDashboardOverviewContent.cshtml", Model.Overview)
             break;

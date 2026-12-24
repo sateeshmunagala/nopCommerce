@@ -14,6 +14,7 @@
     var jobsUrl = Url.RouteUrl(AIInterviewDefaults.EmployerDashboardRouteName, new { tab = AIInterviewDefaults.EmployerDashboardJobsTabKey });
     var applicationsUrl = Url.RouteUrl(AIInterviewDefaults.EmployerDashboardRouteName, new { tab = AIInterviewDefaults.EmployerDashboardApplicationsTabKey });
     var invitesUrl = Url.RouteUrl(AIInterviewDefaults.EmployerDashboardRouteName, new { tab = AIInterviewDefaults.EmployerDashboardInvitesTabKey });
+    var creditsUrl = Url.RouteUrl(AIInterviewDefaults.EmployerDashboardRouteName, new { tab = AIInterviewDefaults.EmployerDashboardCreditsTabKey });
 }
 
 @section left
@@ -48,9 +49,14 @@
                    aria-current="@(Model.ActiveTab == AIInterviewDefaults.EmployerDashboardInvitesTabKey ? "page" : null)">
                     @T("Plugins.Misc.AIInterview.Employer.Dashboard.Tab.Invites")
                 </a>
+                <a class="my-activity-tab @(Model.ActiveTab == AIInterviewDefaults.EmployerDashboardCreditsTabKey ? "is-active" : null)"
+                   href="@creditsUrl"
+                   aria-current="@(Model.ActiveTab == AIInterviewDefaults.EmployerDashboardCreditsTabKey ? "page" : null)">
+                    @T("Plugins.Misc.AIInterview.MyActivity.Tab.Credits")
+                </a>
             </nav>
 
-            <section id="employer-dashboard-content" class="my-activity-content" aria-live="polite">
+            <section id="employer-dashboard-content"
                 @await Html.PartialAsync("~/Plugins/Misc.AIInterview/Views/Shared/_EmployerDashboardTabContent.cshtml", Model)
             </section>
         </div>

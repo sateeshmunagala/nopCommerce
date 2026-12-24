@@ -11,6 +11,7 @@
 
     var dashboardUrl = Url.RouteUrl(AIInterviewDefaults.InstituteDashboardRouteName, new { tab = AIInterviewDefaults.InstituteDashboardTabKey });
     var applicantsUrl = Url.RouteUrl(AIInterviewDefaults.InstituteDashboardRouteName, new { tab = AIInterviewDefaults.InstituteCandidatesTabKey });
+    var creditsUrl = Url.RouteUrl(AIInterviewDefaults.InstituteDashboardRouteName, new { tab = AIInterviewDefaults.InstituteCreditsTabKey });
 }
 
 @section left
@@ -46,9 +47,19 @@
                    aria-current="@(Model.ActiveTab == AIInterviewDefaults.InstituteCandidatesTabKey ? "page" : null)">
                     Applicants
                 </a>
+                <a class="institute-dashboard-tab @(Model.ActiveTab == AIInterviewDefaults.InstituteCreditsTabKey ? "is-active" : null)"
+                   href="@creditsUrl"
+                   data-institute-tab="@AIInterviewDefaults.InstituteCreditsTabKey"
+                   hx-get="@creditsUrl"
+                   hx-target="#institute-dashboard-content"
+                   hx-swap="innerHTML"
+                   hx-push-url="true"
+                   aria-current="@(Model.ActiveTab == AIInterviewDefaults.InstituteCreditsTabKey ? "page" : null)">
+                    @T("Plugins.Misc.AIInterview.MyActivity.Tab.Credits")
+                </a>
             </nav>
 
-            <section id="institute-dashboard-content" class="institute-dashboard-content" aria-live="polite">
+            <section id="institute-dashboard-content"
                 @await Html.PartialAsync("~/Plugins/Misc.AIInterview/Views/Shared/_InstituteDashboardTabContent.cshtml", Model)
             </section>
         </div>
@@ -61,7 +72,8 @@
         var instituteLedgerModalTrigger = null;
         var instituteNavClassByTab = {
             '@AIInterviewDefaults.InstituteDashboardTabKey': 'institute-dashboard',
-            '@AIInterviewDefaults.InstituteCandidatesTabKey': 'institute-dashboard'
+            '@AIInterviewDefaults.InstituteCandidatesTabKey': 'institute-dashboard',
+            '@AIInterviewDefaults.InstituteCreditsTabKey': 'institute-dashboard'
         };
 
         function getModal() {
@@ -143,6 +155,38 @@
                 item.classList.toggle('active', isActive);
                 item.classList.toggle('inactive', !isActive);
             });
+        }
+
+        function normalizeInstituteTab(tab) {
+            var value = (tab || '').trim().toLowerCase();
+            if (value === 'applicants' || value === 'candidates') {
+                return '@AIInterviewDefaults.InstituteCandidatesTabKey';
+            }
+            if (value === 'credits') {
+                return '@AIInterviewDefaults.InstituteCreditsTabKey';
+            }
+            return '@AIInterviewDefaults.InstituteDashboardTabKey';
+        }
+
+        function getInstituteTabFromUrl(url) {
+            try {
+                return normalizeInstituteTab(new URL(url, window.location.origin).searchParams.get('tab'));
+            } catch (error) {
+                return '@AIInterviewDefaults.InstituteDashboardTabKey';
+            }
+        }
+
+        function applyInstituteActiveTab(activeTab) {
+            document.querySelectorAll('.institute-dashboard-tab').forEach(function (tab) {
+                var isActive = tab.getAttribute('data-institute-tab') === activeTab;
+                tab.classList.toggle('is-active', isActive);
+                if (isActive) {
+                    tab.setAttribute('aria-current', 'page');
+                } else {
+                    tab.removeAttribute('aria-current');
+                }
+            });
+            syncInstituteNavigation(activeTab);
         }
 
         window.syncInstituteNavigation = syncInstituteNavigation;
@@ -278,20 +322,29 @@
         document.body.addEventListener('htmx:afterSwap', function (event) {
             if (event.detail && event.detail.target && event.detail.target.id === 'institute-dashboard-content') {
                 window.closeInstituteCreditModal();
+                var requestPath = event.detail.requestConfig && event.detail.requestConfig.path;
+                var activeTab = requestPath && requestPath.indexOf('tab=') !== -1
+                    ? getInstituteTabFromUrl(requestPath)
+                    : getInstituteTabFromUrl(window.location.href);
                 window.setTimeout(function () {
-                    var activeTab = '@AIInterviewDefaults.InstituteDashboardTabKey';
-                    var activeTabElement = document.querySelector('.institute-dashboard-tab.is-active');
-                    if (activeTabElement) {
-                        activeTab = activeTabElement.getAttribute('data-institute-tab') || activeTab;
-                    } else {
-                        activeTab = new URL(window.location.href).searchParams.get('tab') || activeTab;
-                    }
-                    syncInstituteNavigation(activeTab);
+                    applyInstituteActiveTab(activeTab);
                 }, 0);
             }
 
             if (event.detail && event.detail.target && event.detail.target.id === 'institute-ledger-modal-host') {
                 window.openInstituteLedgerModal(instituteLedgerModalTrigger);
+            }
+        });
+
+        document.body.addEventListener('htmx:historyRestore', function () {
+            window.setTimeout(function () {
+                applyInstituteActiveTab(getInstituteTabFromUrl(window.location.href));
+            }, 0);
+        });
+
+        window.addEventListener('pageshow', function () {
+            if (document.querySelector('.institute-dashboard-tabs')) {
+                applyInstituteActiveTab(getInstituteTabFromUrl(window.location.href));
             }
         });
     })();

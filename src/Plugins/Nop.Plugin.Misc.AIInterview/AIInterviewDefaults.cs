@@ -301,6 +301,7 @@ Allowed categories: skill, project_scenario, job_fit, behavioral
     public static string EmployerDashboardJobsTabKey => "jobs";
     public static string EmployerDashboardApplicationsTabKey => "applications";
     public static string EmployerDashboardInvitesTabKey => "invites";
+    public static string EmployerDashboardCreditsTabKey => "credits";
     public static string InstituteDashboardTabKey => "dashboard";
     public static string LegacyInstituteCreditsTabKey => "credits";
     public static string LegacyInstituteCandidatesTabKey => "candidates";

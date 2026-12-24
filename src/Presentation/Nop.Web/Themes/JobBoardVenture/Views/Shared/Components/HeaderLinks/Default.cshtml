@@ -2,9 +2,18 @@
 @using Nop.Core.Domain.Customers
 @using Nop.Services.Helpers
 @inject IWebHelper webHelper
+@inject Nop.Core.IWorkContext workContext
+@inject Nop.Services.Customers.ICustomerService customerService
 
 @{
     var savedJobsUrl = Url.RouteUrl("Plugin.Misc.AIInterview.MyActivity", new { tab = "saved-jobs" }) ?? "/my-activity?tab=saved-jobs";
+    var isPortalStaff = false;
+    if (Model.IsAuthenticated)
+    {
+        var customer = await workContext.GetCurrentCustomerAsync();
+        isPortalStaff = (customer.VendorId > 0 || await customerService.IsVendorAsync(customer)) &&
+            (await customerService.IsInCustomerRoleAsync(customer, "Institute") || await customerService.IsInCustomerRoleAsync(customer, "Employer"));
+    }
 }
 
 <div class="header-links">
@@ -66,7 +75,7 @@
                 </a>
             </li>
         }
-        @if (Model.WishlistEnabled)
+        @if (Model.WishlistEnabled && !isPortalStaff)
         {
             <li>
                 <a href="@savedJobsUrl" class="ico-wishlist">

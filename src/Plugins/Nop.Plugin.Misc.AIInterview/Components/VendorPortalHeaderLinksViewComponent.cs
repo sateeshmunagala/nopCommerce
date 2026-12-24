@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 using Nop.Core;
 using Nop.Plugin.Misc.AIInterview.Services;
 using Nop.Services.Customers;
@@ -32,12 +32,19 @@ public class VendorPortalHeaderLinksViewComponent : NopViewComponent
             return Content(string.Empty);
 
         var wallet = await _creditService.GetOrCreateWalletAsync(customer.Id);
+        var staffRoute = await AIInterviewRoleHelper.GetStaffDashboardRouteNameAsync(_customerService, customer);
+        var creditsUrl = string.IsNullOrEmpty(staffRoute)
+            ? Url.RouteUrl(AIInterviewDefaults.MyActivityRouteName, new { tab = AIInterviewDefaults.MyActivityCreditsTabKey })
+            : Url.RouteUrl(staffRoute, new { tab = staffRoute == AIInterviewDefaults.InstituteDashboardRouteName
+                ? AIInterviewDefaults.InstituteCreditsTabKey
+                : AIInterviewDefaults.EmployerDashboardCreditsTabKey });
         var model = new VendorPortalHeaderLinksModel
         {
             FirstName = customer.FirstName ?? string.Empty,
             LastName = customer.LastName ?? string.Empty,
             Balance = wallet.Balance,
-            ShowName = true
+            ShowName = true,
+            CreditsUrl = creditsUrl
         };
 
         return View(
@@ -52,4 +59,5 @@ public record VendorPortalHeaderLinksModel
     public string LastName { get; init; }
     public decimal Balance { get; init; }
     public bool ShowName { get; init; }
+    public string CreditsUrl { get; init; }
 }

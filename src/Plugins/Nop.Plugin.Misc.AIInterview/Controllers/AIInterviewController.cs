@@ -1137,6 +1137,12 @@ public class AIInterviewController : BasePluginController
         if (customer == null)
             return Challenge();
 
+        var staffRoute = await AIInterviewRoleHelper.GetStaffDashboardRouteNameAsync(_customerService, customer);
+        if (!string.IsNullOrEmpty(staffRoute))
+            return RedirectToRoute(staffRoute, new { tab = staffRoute == AIInterviewDefaults.InstituteDashboardRouteName
+                ? AIInterviewDefaults.InstituteCreditsTabKey
+                : AIInterviewDefaults.EmployerDashboardCreditsTabKey });
+
         HttpContext.Items[AIInterviewDefaults.IsVendorPortalPageKey] = true;
         if (_inviteService != null && _pictureService != null && _vendorService != null)
         {
@@ -1198,6 +1204,7 @@ public class AIInterviewController : BasePluginController
             var value when string.Equals(value, AIInterviewDefaults.EmployerDashboardJobsTabKey, StringComparison.Ordinal) => AIInterviewDefaults.EmployerDashboardJobsTabKey,
             var value when string.Equals(value, AIInterviewDefaults.EmployerDashboardApplicationsTabKey, StringComparison.Ordinal) => AIInterviewDefaults.EmployerDashboardApplicationsTabKey,
             var value when string.Equals(value, AIInterviewDefaults.EmployerDashboardInvitesTabKey, StringComparison.Ordinal) => AIInterviewDefaults.EmployerDashboardInvitesTabKey,
+            var value when string.Equals(value, AIInterviewDefaults.EmployerDashboardCreditsTabKey, StringComparison.Ordinal) => AIInterviewDefaults.EmployerDashboardCreditsTabKey,
             _ => AIInterviewDefaults.EmployerDashboardOverviewTabKey
         };
     }
@@ -1244,6 +1251,13 @@ public class AIInterviewController : BasePluginController
                 break;
             case var value when string.Equals(value, AIInterviewDefaults.EmployerDashboardInvitesTabKey, StringComparison.Ordinal):
                 model.Invites = await BuildEmployerDashboardInvitesTabModelAsync(customer, page, pageSize);
+                break;
+            case var value when string.Equals(value, AIInterviewDefaults.EmployerDashboardCreditsTabKey, StringComparison.Ordinal):
+                if (_creditActivityService != null)
+                {
+                    model.Credits = await _creditActivityService.BuildCreditActivityModelAsync(customer, page, pageSize);
+                    model.Credits.IsEmployerView = true;
+                }
                 break;
             default:
                 model.Overview = await BuildVendorScoreboardModelAsync(customer, page, pageSize);
@@ -1344,7 +1358,7 @@ public class AIInterviewController : BasePluginController
     {
         return (tab ?? string.Empty).Trim().ToLowerInvariant() switch
         {
-            var value when string.Equals(value, AIInterviewDefaults.LegacyInstituteCreditsTabKey, StringComparison.Ordinal) => AIInterviewDefaults.InstituteDashboardTabKey,
+            var value when string.Equals(value, AIInterviewDefaults.InstituteCreditsTabKey, StringComparison.Ordinal) => AIInterviewDefaults.InstituteCreditsTabKey,
             var value when string.Equals(value, AIInterviewDefaults.InstituteCandidatesTabKey, StringComparison.Ordinal) => AIInterviewDefaults.InstituteCandidatesTabKey,
             var value when string.Equals(value, AIInterviewDefaults.LegacyInstituteCandidatesTabKey, StringComparison.Ordinal) => AIInterviewDefaults.InstituteCandidatesTabKey,
             _ => AIInterviewDefaults.InstituteDashboardTabKey
@@ -1490,14 +1504,18 @@ public class AIInterviewController : BasePluginController
     {
         ViewData["InstituteJoinUrl"] = model.JoinUrl;
         ViewData["InstituteVendorName"] = model.VendorName;
+        Response.Headers[Microsoft.Net.Http.Headers.HeaderNames.Vary] = "HX-Request";
 
         if (IsHtmxRequest())
+        {
+            Response.Headers.CacheControl = "no-store";
             return PartialView("~/Plugins/Misc.AIInterview/Views/Shared/_InstituteDashboardTabContent.cshtml", model);
+        }
 
         return View("~/Plugins/Misc.AIInterview/Views/InstituteDashboard.cshtml", model);
     }
 
-    public virtual async Task<IActionResult> InstituteDashboard(string tab = null)
+    public virtual async Task<IActionResult> InstituteDashboard(string tab = null, int page = 1, int pageSize = DefaultMyActivityPageSize)
     {
         if (!_aiInterviewSettings.Enabled)
             return RedirectToRoute("Homepage");
@@ -1507,6 +1525,8 @@ public class AIInterviewController : BasePluginController
             return RedirectToRoute("Homepage");
 
         var model = await BuildInstituteDashboardPageModelAsync(customer, tab);
+        if (model.ActiveTab == AIInterviewDefaults.InstituteCreditsTabKey && _creditActivityService != null)
+            model = model with { Credits = await _creditActivityService.BuildCreditActivityModelAsync(customer, page, pageSize) };
         await SetVendorPortalHeaderAsync(customer);
         return InstituteTabResult(model);
     }
@@ -1518,10 +1538,10 @@ public class AIInterviewController : BasePluginController
 
     public virtual IActionResult InstituteCredits()
     {
-        return RedirectToRoute(AIInterviewDefaults.InstituteDashboardRouteName, new { tab = AIInterviewDefaults.InstituteDashboardTabKey });
+        return RedirectToRoute(AIInterviewDefaults.InstituteDashboardRouteName, new { tab = AIInterviewDefaults.InstituteCreditsTabKey });
     }
 
-    public virtual async Task<IActionResult> InstituteApplicantLedger(int applicantCustomerId, int page = 1, int pageSize = 12)
+    public virtual async Task<IActionResult> InstituteApplicantLedger
     {
         if (!_aiInterviewSettings.Enabled)
             return RedirectToRoute("Homepage");
