@@ -31,15 +31,19 @@
 
     <div class="institute-credit-summary-grid">
         <div class="institute-credit-summary-card">
-            <span>Total Credits</span>
+            <span>Purchased / Topped up</span>
             <strong>@Model.TotalCredits.ToString("0.##")</strong>
         </div>
         <div class="institute-credit-summary-card">
-            <span>Available Credits</span>
+            <span>Allotted to Students (net)</span>
+            <strong>@Model.AllottedCredits.ToString("0.##")</strong>
+        </div>
+        <div class="institute-credit-summary-card">
+            <span>Available to Allot</span>
             <strong>@Model.AvailableCredits.ToString("0.##")</strong>
         </div>
         <div class="institute-credit-summary-card">
-            <span>Consumed Credits</span>
+            <span>Used by Students (all credits)</span>
             <strong>@Model.ConsumedCredits.ToString("0.##")</strong>
         </div>
     </div>

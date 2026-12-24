@@ -15,21 +15,42 @@
 }
 
 <div class="applications-card my-activity-credits-card">
-    <div class="my-activity-credit-summary" data-credit-summary="true">
-        <div class="my-activity-credit-summary-item">
-            <span>@T("Plugins.Misc.AIInterview.MyActivity.Credits.CurrentBalance")</span>
-            <strong>@Model.CurrentBalanceDisplay</strong>
-            <h5>( 1 Credit = 1 Interview )</h5>
+    @if (Model.IsOrganizationWallet)
+    {
+        <div class="my-activity-credit-summary" data-credit-summary="true">
+            <div class="my-activity-credit-summary-item">
+                <span>@(Model.IsEmployerView ? "Available credits" : "Available to allot")</span>
+                <strong>@Model.CurrentBalanceDisplay</strong>
+                <h5>( 1 Credit = 1 Interview )</h5>
+            </div>
+            <div class="my-activity-credit-summary-item">
+                <span>Purchased / topped up</span>
+                <strong>@Model.TotalPurchasedDisplay</strong>
+            </div>
+            <div class="my-activity-credit-summary-item">
+                <span>@(Model.IsEmployerView ? "Used for sponsored interviews" : "Allotted to students (net)")</span>
+                <strong>@(Model.IsEmployerView ? Model.TotalUsedDirectlyDisplay : Model.TotalAllottedNetDisplay)</strong>
+            </div>
         </div>
-        <div class="my-activity-credit-summary-item">
-            <span>@T("Plugins.Misc.AIInterview.MyActivity.Credits.TotalDeposited")</span>
-            <strong>@Model.TotalDepositedDisplay</strong>
+    }
+    else
+    {
+        <div class="my-activity-credit-summary" data-credit-summary="true">
+            <div class="my-activity-credit-summary-item">
+                <span>@T("Plugins.Misc.AIInterview.MyActivity.Credits.CurrentBalance")</span>
+                <strong>@Model.CurrentBalanceDisplay</strong>
+                <h5>( 1 Credit = 1 Interview )</h5>
+            </div>
+            <div class="my-activity-credit-summary-item">
+                <span>@T("Plugins.Misc.AIInterview.MyActivity.Credits.TotalDeposited")</span>
+                <strong>@Model.TotalDepositedDisplay</strong>
+            </div>
+            <div class="my-activity-credit-summary-item">
+                <span>@T("Plugins.Misc.AIInterview.MyActivity.Credits.TotalWithdrawn")</span>
+                <strong>@Model.TotalWithdrawnDisplay</strong>
+            </div>
         </div>
-        <div class="my-activity-credit-summary-item">
-            <span>@T("Plugins.Misc.AIInterview.MyActivity.Credits.TotalWithdrawn")</span>
-            <strong>@Model.TotalWithdrawnDisplay</strong>
-        </div>
-    </div>
+    }
 
     @if (Model.Entries.Any())
     {
@@ -44,6 +65,7 @@
                         <th class="col-job-product">@T("Plugins.Misc.AIInterview.MyActivity.Credits.JobProduct")</th>
                         <th class="col-source">@T("Plugins.Misc.AIInterview.MyActivity.Credits.Source")</th>
                         <th class="col-description">@T("Plugins.Misc.AIInterview.MyActivity.Credits.Description")</th>
+                        <th class="col-performed-by">By</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -57,6 +79,7 @@
                             <td class="col-job-product">@entry.JobProduct</td>
                             <td class="col-source">@entry.Source</td>
                             <td class="col-description">@entry.Description</td>
+                            <td class="col-performed-by">@entry.PerformedBy</td>
                         </tr>
                     }
                 </tbody>
@@ -89,6 +112,10 @@
                         <div class="responsive-data-card-item responsive-data-card-item-wide">
                             <span class="responsive-data-card-label">@T("Plugins.Misc.AIInterview.MyActivity.Credits.Description")</span>
                             <span class="responsive-data-card-value">@entry.Description</span>
+                        </div>
+                        <div class="responsive-data-card-item">
+                            <span class="responsive-data-card-label">By</span>
+                            <span class="responsive-data-card-value">@entry.PerformedBy</span>
                         </div>
                     </div>
                 </article>

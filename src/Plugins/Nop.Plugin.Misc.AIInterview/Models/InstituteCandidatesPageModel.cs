@@ -1,4 +1,4 @@
-namespace Nop.Plugin.Misc.AIInterview.Models;
+﻿namespace Nop.Plugin.Misc.AIInterview.Models;
 
 public record InstituteCandidateModel
 {
@@ -32,6 +32,7 @@ public record InstituteApplicantLedgerRowModel
     public decimal RunningBalance { get; init; }
     public string Source { get; init; }
     public string Remarks { get; init; }
+    public string PerformedBy { get; init; }
 }
 
 public record InstituteApplicantLedgerModalModel

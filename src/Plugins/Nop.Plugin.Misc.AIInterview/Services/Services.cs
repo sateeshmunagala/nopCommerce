@@ -1459,16 +1459,43 @@ public class CreditService : ICreditService
 {
     private readonly IRepository<CreditWallet> _walletRepository;
     private readonly IRepository<CreditLedgerEntry> _ledgerRepository;
+    private readonly ICustomerService _customerService;
+    private readonly IWorkContext _workContext;
 
-    public CreditService(IRepository<CreditWallet> walletRepository, IRepository<CreditLedgerEntry> ledgerRepository)
+    public CreditService(IRepository<CreditWallet> walletRepository, IRepository<CreditLedgerEntry> ledgerRepository,
+        ICustomerService customerService = null, IWorkContext workContext = null)
     {
         _walletRepository = walletRepository;
         _ledgerRepository = ledgerRepository;
+        _customerService = customerService;
+        _workContext = workContext;
+    }
+
+    public async Task<int> GetOrganizationVendorIdAsync(int customerId)
+    {
+        if (_customerService == null || customerId <= 0)
+            return 0;
+
+        var customer = await _customerService.GetCustomerByIdAsync(customerId);
+        if (customer == null || customer.VendorId <= 0)
+            return 0;
+
+        return await AIInterviewRoleHelper.IsInRoleAsync(_customerService, customer, AIInterviewDefaults.InstituteCustomerRoleSystemName) ||
+            await AIInterviewRoleHelper.IsInRoleAsync(_customerService, customer, AIInterviewDefaults.EmployerCustomerRoleSystemName)
+            ? customer.VendorId : 0;
     }
 
     public async Task<CreditWallet> GetOrCreateWalletAsync(int customerId)
     {
-        var wallets = (await _walletRepository.GetAllAsync(query => query.Where(w => w.CustomerId == customerId)))
+        var vendorId = await GetOrganizationVendorIdAsync(customerId);
+        if (vendorId > 0)
+        {
+            var org = await GetOrCreateOrganizationWalletAsync(vendorId);
+            await MergePersonalWalletsIntoAsync(customerId, org);
+            return org;
+        }
+
+        var wallets = (await _walletRepository.GetAllAsync(query => query.Where(w => w.CustomerId == customerId && w.VendorId == 0)))
             .OrderBy(wallet => wallet.Id)
             .ToList();
         var wallet = wallets.FirstOrDefault();
@@ -1480,6 +1507,91 @@ public class CreditService : ICreditService
         return wallet;
     }
 
+    public async Task<CreditWallet> GetOrCreateOrganizationWalletAsync(int vendorId)
+    {
+        if (vendorId <= 0)
+            throw new ArgumentOutOfRangeException(nameof(vendorId));
+        var wallets = await GetOrganizationWalletsAsync(vendorId);
+        if (!wallets.Any())
+        {
+            await _walletRepository.InsertAsync(new CreditWallet { CustomerId = 0, VendorId = vendorId, Balance = 0 });
+            wallets = await GetOrganizationWalletsAsync(vendorId);
+        }
+        // two first-time requests can each create a wallet; fold any extra into the oldest so one wallet remains
+        var primary = wallets.First();
+        foreach (var duplicate in wallets.Skip(1))
+            await MoveWalletIntoAsync(duplicate, primary.Id, null);
+        return wallets.Count > 1 ? await _walletRepository.GetByIdAsync(primary.Id) : primary;
+    }
+
+    protected virtual async Task<IList<CreditWallet>> GetOrganizationWalletsAsync(int vendorId)
+    {
+        return (await _walletRepository.GetAllAsync(query => query.Where(w => w.VendorId == vendorId)))
+            .OrderBy(wallet => wallet.Id).ToList();
+    }
+
+    protected virtual async Task MoveWalletIntoAsync(CreditWallet source, int targetWalletId, int? performedByCustomerId)
+    {
+        // history and balance move together or not at all: the balance is re-read inside the transaction and taken
+        // only if unchanged; otherwise the attempt rolls back (no Complete) and is retried.
+        // inside a surrounding transaction a rolled-back attempt dooms that transaction, so only retry when we own it
+        var attempts = System.Transactions.Transaction.Current == null ? 3 : 1;
+        for (var attempt = 1; attempt <= attempts; attempt++)
+        {
+            var moved = await CreditWalletAtomicOperations.RetryOnDeadlockAsync(async () =>
+            {
+                using var scope = CreditWalletAtomicOperations.CreateScope();
+
+                var current = (await _walletRepository.GetAllAsync(query => query.Where(w => w.Id == source.Id))).FirstOrDefault();
+                if (current == null)
+                    return true;
+
+                // taking the balance first locks the source row; if it changed since the read, roll back and retry
+                if (current.Balance != 0)
+                {
+                    if (!await CreditWalletAtomicOperations.TryTakeBalanceAsync(_walletRepository, source.Id, current.Balance))
+                        return false;
+                    await CreditWalletAtomicOperations.TryAdjustBalanceAsync(_walletRepository, targetWalletId, current.Balance);
+                }
+
+                await CreditWalletAtomicOperations.MoveLedgerEntriesAsync(_ledgerRepository, source.Id, targetWalletId, performedByCustomerId);
+                await CreditWalletAtomicOperations.DeleteIfEmptyAsync(_walletRepository, source.Id);
+                scope.Complete();
+                return true;
+            });
+
+            if (moved)
+                return;
+        }
+
+        throw new InvalidOperationException($"Credit wallet {source.Id} changed while it was being merged. Please try again.");
+    }
+
+    protected virtual async Task MergePersonalWalletsIntoAsync(int customerId, CreditWallet organizationWallet)
+    {
+        var personalWallets = await _walletRepository.GetAllAsync(query => query.Where(w => w.CustomerId == customerId && w.VendorId == 0));
+        foreach (var wallet in personalWallets)
+            await MoveWalletIntoAsync(wallet, organizationWallet.Id, customerId);
+
+        if (personalWallets.Any())
+        {
+            var reloaded = await _walletRepository.GetByIdAsync(organizationWallet.Id);
+            organizationWallet.Balance = reloaded.Balance;
+        }
+    }
+
+    protected virtual async Task<int?> GetCurrentActorIdAsync()
+    {
+        if (_workContext == null || _customerService == null)
+            return null;
+
+        var customer = await _workContext.GetCurrentCustomerAsync();
+        if (customer == null || customer.IsSystemAccount || await _customerService.IsGuestAsync(customer))
+            return null;
+
+        return customer.Id;
+    }
+
     public async Task AddCreditAsync(int customerId, decimal amount, string remarks)
     {
         await AddCreditAsync(customerId, amount, remarks, null);
@@ -1488,19 +1600,25 @@ public class CreditService : ICreditService
     public async Task AddCreditAsync(int customerId, decimal amount, string remarks, string ledgerSource, int productId = 0, int orderId = 0)
     {
         var wallet = await GetOrCreateWalletAsync(customerId);
-        wallet.Balance += amount;
-        await _walletRepository.UpdateAsync(wallet);
-
-        await _ledgerRepository.InsertAsync(new CreditLedgerEntry
+        var performedBy = await GetCurrentActorIdAsync();
+        await CreditWalletAtomicOperations.RetryOnDeadlockAsync(async () =>
         {
-            CreditWalletId = wallet.Id,
-            Amount = amount,
-            TransactionType = "Deposit",
-            LedgerSource = ledgerSource,
-            ProductId = productId,
-            OrderId = orderId,
-            Remarks = remarks,
-            CreatedOnUtc = DateTime.UtcNow
+            using var scope = CreditWalletAtomicOperations.CreateScope();
+            await CreditWalletAtomicOperations.TryAdjustBalanceAsync(_walletRepository, wallet.Id, amount);
+            await _ledgerRepository.InsertAsync(new CreditLedgerEntry
+            {
+                CreditWalletId = wallet.Id,
+                Amount = amount,
+                TransactionType = "Deposit",
+                LedgerSource = ledgerSource,
+                ProductId = productId,
+                OrderId = orderId,
+                Remarks = remarks,
+                CreatedOnUtc = DateTime.UtcNow,
+                PerformedByCustomerId = performedBy
+            });
+            scope.Complete();
+            return true;
         });
     }
 
@@ -1512,25 +1630,70 @@ public class CreditService : ICreditService
     public async Task<bool> AuthorizeAndChargeAsync(int customerId, decimal amount, string remarks, string ledgerSource, int productId = 0, int sponsorInviteId = 0)
     {
         var wallet = await GetOrCreateWalletAsync(customerId);
-        if (wallet.Balance < amount)
-            return false;
-
-        wallet.Balance -= amount;
-        await _walletRepository.UpdateAsync(wallet);
-
-        await _ledgerRepository.InsertAsync(new CreditLedgerEntry
+        var performedBy = await GetCurrentActorIdAsync();
+        return await CreditWalletAtomicOperations.RetryOnDeadlockAsync(async () =>
         {
-            CreditWalletId = wallet.Id,
-            Amount = -amount,
-            TransactionType = "Withdrawal",
-            LedgerSource = ledgerSource,
-            ProductId = productId,
-            SponsorInviteId = sponsorInviteId,
-            Remarks = remarks,
-            CreatedOnUtc = DateTime.UtcNow
-        });
+            using var scope = CreditWalletAtomicOperations.CreateScope();
+            if (!await CreditWalletAtomicOperations.TryAdjustBalanceAsync(_walletRepository, wallet.Id, -amount))
+                return false;
 
-        return true;
+            await _ledgerRepository.InsertAsync(new CreditLedgerEntry
+            {
+                CreditWalletId = wallet.Id,
+                Amount = -amount,
+                TransactionType = "Withdrawal",
+                LedgerSource = ledgerSource,
+                ProductId = productId,
+                SponsorInviteId = sponsorInviteId,
+                Remarks = remarks,
+                CreatedOnUtc = DateTime.UtcNow,
+                PerformedByCustomerId = performedBy
+            });
+            scope.Complete();
+            return true;
+        });
+    }
+
+    public async Task<bool> TransferAsync(int fromCustomerId, int toCustomerId, decimal amount, string fromRemarks, string toRemarks, string ledgerSource)
+    {
+        if (amount <= 0)
+            return false;
+        var fromWallet = await GetOrCreateWalletAsync(fromCustomerId);
+        var toWallet = await GetOrCreateWalletAsync(toCustomerId);
+        if (fromWallet.Id == toWallet.Id)
+            return false;
+        var performedBy = await GetCurrentActorIdAsync();
+        return await CreditWalletAtomicOperations.RetryOnDeadlockAsync(async () =>
+        {
+            using var scope = CreditWalletAtomicOperations.CreateScope();
+            // touch both wallets in Id order so allotments and take-backs can't lock them in opposite orders;
+            // the conditional debit is the balance check, so concurrent staff can't overdraw the shared wallet
+            if (fromWallet.Id < toWallet.Id)
+            {
+                if (!await CreditWalletAtomicOperations.TryAdjustBalanceAsync(_walletRepository, fromWallet.Id, -amount))
+                    return false;
+                await CreditWalletAtomicOperations.TryAdjustBalanceAsync(_walletRepository, toWallet.Id, amount);
+            }
+            else
+            {
+                await CreditWalletAtomicOperations.TryAdjustBalanceAsync(_walletRepository, toWallet.Id, amount);
+                if (!await CreditWalletAtomicOperations.TryAdjustBalanceAsync(_walletRepository, fromWallet.Id, -amount))
+                    return false;
+            }
+            var now = DateTime.UtcNow;
+            await _ledgerRepository.InsertAsync(new CreditLedgerEntry
+            {
+                CreditWalletId = fromWallet.Id, Amount = -amount, TransactionType = "Withdrawal", LedgerSource = ledgerSource,
+                Remarks = fromRemarks, CreatedOnUtc = now, PerformedByCustomerId = performedBy, RelatedWalletId = toWallet.Id
+            });
+            await _ledgerRepository.InsertAsync(new CreditLedgerEntry
+            {
+                CreditWalletId = toWallet.Id, Amount = amount, TransactionType = "Deposit", LedgerSource = ledgerSource,
+                Remarks = toRemarks, CreatedOnUtc = now, PerformedByCustomerId = performedBy, RelatedWalletId = fromWallet.Id
+            });
+            scope.Complete();
+            return true;
+        });
     }
 }
 
@@ -1590,6 +1753,7 @@ public class InterviewStartCreditService : IInterviewStartCreditService
     private readonly EmailAccountSettings _emailAccountSettings;
     private readonly IStoreContext _storeContext;
     private readonly IInstituteStoreService _instituteStoreService;
+    private readonly ICreditService _creditService;
 
     public InterviewStartCreditService(
         IRepository<CreditWallet> walletRepository,
@@ -1605,7 +1769,8 @@ public class InterviewStartCreditService : IInterviewStartCreditService
         Nop.Services.Messages.IEmailAccountService emailAccountService,
         EmailAccountSettings emailAccountSettings,
         IStoreContext storeContext,
-        IInstituteStoreService instituteStoreService = null)
+        IInstituteStoreService instituteStoreService = null,
+        ICreditService creditService = null)
     {
         _walletRepository = walletRepository;
         _ledgerRepository = ledgerRepository;
@@ -1621,6 +1786,7 @@ public class InterviewStartCreditService : IInterviewStartCreditService
         _emailAccountSettings = emailAccountSettings;
         _storeContext = storeContext;
         _instituteStoreService = instituteStoreService;
+        _creditService = creditService;
     }
 
     public async Task<InterviewCreditEligibilityResult> CheckEligibilityAsync(InterviewSession session)
@@ -1661,11 +1827,8 @@ public class InterviewStartCreditService : IInterviewStartCreditService
                 return BuildChargeResult(persistedSession, false, false, false, chargeContext);
 
             var wallet = await GetWalletAsync(chargeContext.CustomerId);
-            if (wallet == null || wallet.Balance < InterviewStartCost)
+            if (wallet == null || !await CreditWalletAtomicOperations.TryAdjustBalanceAsync(_walletRepository, wallet.Id, -InterviewStartCost))
                 return BuildChargeResult(persistedSession, false, false, false, chargeContext);
-
-            wallet.Balance -= InterviewStartCost;
-            await _walletRepository.UpdateAsync(wallet);
 
             var chargedOnUtc = DateTime.UtcNow;
             await _ledgerRepository.InsertAsync(new CreditLedgerEntry
@@ -1714,13 +1877,16 @@ public class InterviewStartCreditService : IInterviewStartCreditService
             if (!persistedSession.CreditChargedOnUtc.HasValue || persistedSession.CreditRefundedOnUtc.HasValue || persistedSession.CreditChargeCustomerId <= 0)
                 return false;
 
-            var wallet = await GetWalletAsync(persistedSession.CreditChargeCustomerId);
+            var chargeEntry = (await _ledgerRepository.GetAllAsync(query => query
+                .Where(entry => entry.InterviewSessionId == session.Id && entry.TransactionType == "Withdrawal")
+                .OrderByDescending(entry => entry.Id))).FirstOrDefault();
+            var wallet = chargeEntry != null ? await _walletRepository.GetByIdAsync(chargeEntry.CreditWalletId) : null;
+            wallet ??= await GetWalletAsync(persistedSession.CreditChargeCustomerId);
             if (wallet == null)
                 return false;
 
             var amount = persistedSession.CreditChargeAmount > 0 ? persistedSession.CreditChargeAmount : InterviewStartCost;
-            wallet.Balance += amount;
-            await _walletRepository.UpdateAsync(wallet);
+            await CreditWalletAtomicOperations.TryAdjustBalanceAsync(_walletRepository, wallet.Id, amount);
 
             var refundedOnUtc = DateTime.UtcNow;
             await _ledgerRepository.InsertAsync(new CreditLedgerEntry
@@ -1952,8 +2118,11 @@ public class InterviewStartCreditService : IInterviewStartCreditService
 
     private async Task<CreditWallet> GetWalletAsync(int customerId)
     {
+        if (_creditService != null)
+            return await _creditService.GetOrCreateWalletAsync(customerId);
+
         return (await _walletRepository.GetAllAsync(query => query
-            .Where(wallet => wallet.CustomerId == customerId)
+            .Where(wallet => wallet.CustomerId == customerId && wallet.VendorId == 0)
             .OrderBy(wallet => wallet.Id)))
             .FirstOrDefault();
     }
@@ -2054,6 +2223,9 @@ public class CreditActivityService : ICreditActivityService
     private readonly IRepository<SponsorInvite> _inviteRepository;
     private readonly Nop.Services.Catalog.IProductService _productService;
     private readonly IDateTimeHelper _dateTimeHelper;
+    private readonly ICreditService _creditService;
+    private readonly ICustomerService _customerService;
+    private readonly IVendorService _vendorService;
 
     public CreditActivityService(
         IRepository<CreditWallet> walletRepository,
@@ -2063,7 +2235,10 @@ public class CreditActivityService : ICreditActivityService
         IRepository<JobApplication> applicationRepository,
         IRepository<SponsorInvite> inviteRepository,
         Nop.Services.Catalog.IProductService productService,
-        IDateTimeHelper dateTimeHelper)
+        IDateTimeHelper dateTimeHelper,
+        ICreditService creditService = null,
+        ICustomerService customerService = null,
+        IVendorService vendorService = null)
     {
         _walletRepository = walletRepository;
         _ledgerRepository = ledgerRepository;
@@ -2073,6 +2248,9 @@ public class CreditActivityService : ICreditActivityService
         _inviteRepository = inviteRepository;
         _productService = productService;
         _dateTimeHelper = dateTimeHelper;
+        _creditService = creditService;
+        _customerService = customerService;
+        _vendorService = vendorService;
     }
 
     public async Task<CreditActivityModel> BuildCreditActivityModelAsync(Customer customer, int page, int pageSize)
@@ -2080,9 +2258,12 @@ public class CreditActivityService : ICreditActivityService
         ArgumentNullException.ThrowIfNull(customer);
 
         var normalizedPageSize = pageSize < 1 ? 5 : Math.Min(pageSize, 50);
-        var wallets = (await _walletRepository.GetAllAsync(query => query.Where(wallet => wallet.CustomerId == customer.Id)))
-            .OrderBy(wallet => wallet.Id)
-            .ToList();
+        var wallets = _creditService != null
+            ? new List<CreditWallet> { await _creditService.GetOrCreateWalletAsync(customer.Id) }
+            : (await _walletRepository.GetAllAsync(query => query.Where(wallet => wallet.CustomerId == customer.Id)))
+                .OrderBy(wallet => wallet.Id).ToList();
+        var isOrganizationWallet = wallets.Any(wallet => wallet.VendorId > 0);
+        var nameCache = new Dictionary<int, string>();
         var walletIds = wallets.Select(wallet => wallet.Id).ToArray();
         var ledgerEntries = walletIds.Length == 0
             ? new List<CreditLedgerEntry>()
@@ -2103,7 +2284,7 @@ public class CreditActivityService : ICreditActivityService
             .Select(entry =>
             {
                 runningBalance += entry.Amount;
-                return new LedgerDisplayContext(entry, customer.Id, runningBalance);
+                return new LedgerDisplayContext(entry, isOrganizationWallet ? entry.PerformedByCustomerId ?? customer.Id : customer.Id, runningBalance);
             })
             .OrderByDescending(context => context.Entry.CreatedOnUtc)
             .ThenByDescending(context => context.Entry.Id)
@@ -2122,8 +2303,13 @@ public class CreditActivityService : ICreditActivityService
             var localCreatedOn = _dateTimeHelper == null
                 ? DateTime.SpecifyKind(entry.CreatedOnUtc, DateTimeKind.Utc).ToLocalTime()
                 : _dateTimeHelper.ConvertToUserTime(entry.CreatedOnUtc, TimeZoneInfo.Utc, customerTimeZone);
-            var metadata = await ResolveDisplayMetadataAsync(context);
+            var metadata = IsTransferEntry(entry)
+                ? await ResolveTransferDisplayMetadataAsync(entry, isOrganizationWallet, nameCache)
+                : await ResolveDisplayMetadataAsync(context);
             var creditsDisplay = FormatCredits(entry.Amount, includeSign: true);
+            var performedBy = entry.PerformedByCustomerId > 0 && (isOrganizationWallet || entry.PerformedByCustomerId != customer.Id)
+                ? await GetCustomerNameAsync(entry.PerformedByCustomerId.Value, nameCache)
+                : "-";
 
             rows.Add(new MyActivityCreditLedgerRowModel
             {
@@ -2137,10 +2323,12 @@ public class CreditActivityService : ICreditActivityService
                 BalanceAfterDisplay = FormatCredits(context.BalanceAfter),
                 JobProduct = metadata.JobProduct,
                 Source = metadata.Source,
-                Description = metadata.Description
+                Description = metadata.Description,
+                PerformedBy = performedBy
             });
         }
 
+        var summary = BuildSummary(ledgerEntries);
         return new CreditActivityModel
         {
             CurrentBalance = wallets.Sum(wallet => wallet.Balance),
@@ -2149,12 +2337,84 @@ public class CreditActivityService : ICreditActivityService
             TotalDepositedDisplay = FormatCredits(ledgerEntries.Where(entry => entry.Amount > 0).Sum(entry => entry.Amount)),
             TotalWithdrawn = ledgerEntries.Where(entry => entry.Amount < 0).Sum(entry => -entry.Amount),
             TotalWithdrawnDisplay = FormatCredits(ledgerEntries.Where(entry => entry.Amount < 0).Sum(entry => -entry.Amount)),
+            IsOrganizationWallet = isOrganizationWallet,
+            TotalPurchased = summary.Purchased,
+            TotalAllottedNet = summary.AllottedNet,
+            TotalUsedDirectly = summary.UsedDirectly,
+            TotalPurchasedDisplay = FormatCredits(summary.Purchased),
+            TotalAllottedNetDisplay = FormatCredits(summary.AllottedNet),
+            TotalUsedDirectlyDisplay = FormatCredits(summary.UsedDirectly),
             Page = normalizedPage,
             PageSize = normalizedPageSize,
             TotalCount = totalCount,
             TotalPages = totalPages,
             Entries = rows
         };
+    }
+
+    public static bool IsTransferEntry(CreditLedgerEntry entry)
+    {
+        return entry.RelatedWalletId.HasValue || string.Equals(entry.LedgerSource, CreditLedgerSources.Adjustment, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public async Task<OrganizationCreditSummary> GetWalletSummaryAsync(int walletId)
+    {
+        var entries = await _ledgerRepository.Table.Where(entry => entry.CreditWalletId == walletId).ToListAsync();
+        return BuildSummary(entries);
+    }
+
+    protected static OrganizationCreditSummary BuildSummary(IEnumerable<CreditLedgerEntry> entries)
+    {
+        var rows = entries.ToList();
+        return new OrganizationCreditSummary
+        {
+            Purchased = rows.Where(entry => entry.Amount > 0 && !IsTransferEntry(entry)).Sum(entry => entry.Amount),
+            AllottedNet = rows.Where(IsTransferEntry).Sum(entry => -entry.Amount),
+            UsedDirectly = rows.Where(entry => entry.Amount < 0 && !IsTransferEntry(entry)).Sum(entry => -entry.Amount)
+        };
+    }
+
+    protected virtual async Task<string> GetCustomerNameAsync(int customerId, IDictionary<int, string> cache)
+    {
+        if (customerId <= 0)
+            return "-";
+        if (cache.TryGetValue(-customerId, out var cached))
+            return cached;
+
+        var customer = _customerService == null ? null : await _customerService.GetCustomerByIdAsync(customerId);
+        var name = customer == null ? null : $"{customer.FirstName} {customer.LastName}".Trim();
+        if (string.IsNullOrWhiteSpace(name))
+            name = customer?.Email;
+        return cache[-customerId] = string.IsNullOrWhiteSpace(name) ? "-" : name;
+    }
+
+    protected virtual async Task<string> GetWalletOwnerNameAsync(int walletId, IDictionary<int, string> cache)
+    {
+        if (walletId <= 0)
+            return "-";
+        if (cache.TryGetValue(walletId, out var cached))
+            return cached;
+
+        var wallet = await _walletRepository.GetByIdAsync(walletId);
+        string name = null;
+        if (wallet?.VendorId > 0 && _vendorService != null)
+            name = (await _vendorService.GetVendorByIdAsync(wallet.VendorId))?.Name;
+        else if (wallet?.CustomerId > 0)
+            name = await GetCustomerNameAsync(wallet.CustomerId, cache);
+        return cache[walletId] = string.IsNullOrWhiteSpace(name) ? "-" : name;
+    }
+
+    protected virtual async Task<(string JobProduct, string Source, string Description)> ResolveTransferDisplayMetadataAsync(
+        CreditLedgerEntry entry, bool isOrganizationWallet, IDictionary<int, string> cache)
+    {
+        if (!entry.RelatedWalletId.HasValue)
+            return ("-", "Institute allotment", string.IsNullOrWhiteSpace(entry.Remarks) ? "Credit adjustment" : entry.Remarks);
+
+        var otherParty = await GetWalletOwnerNameAsync(entry.RelatedWalletId.Value, cache);
+        var description = isOrganizationWallet
+            ? entry.Amount < 0 ? $"Allotted to {otherParty}" : $"Taken back from {otherParty}"
+            : entry.Amount > 0 ? $"Received from {otherParty}" : $"Taken back by {otherParty}";
+        return ("-", "Institute allotment", description);
     }
 
     private async Task<(string JobProduct, string Source, string Description)> ResolveDisplayMetadataAsync(LedgerDisplayContext context)
@@ -2336,6 +2596,7 @@ public class CreditDepositNotificationService : ICreditDepositNotificationServic
     private readonly ILogger<CreditDepositNotificationService> _logger;
     private readonly AIInterviewSettings _settings;
     private readonly IInstituteStoreService _instituteStoreService;
+    private readonly ICreditService _creditService;
 
     public CreditDepositNotificationService(
         ICustomerService customerService,
@@ -2350,7 +2611,8 @@ public class CreditDepositNotificationService : ICreditDepositNotificationServic
         IWebHelper webHelper,
         ILogger<CreditDepositNotificationService> logger,
         AIInterviewSettings settings = null,
-        IInstituteStoreService instituteStoreService = null)
+        IInstituteStoreService instituteStoreService = null,
+        ICreditService creditService = null)
     {
         _customerService = customerService;
         _walletRepository = walletRepository;
@@ -2365,6 +2627,7 @@ public class CreditDepositNotificationService : ICreditDepositNotificationServic
         _logger = logger;
         _settings = settings;
         _instituteStoreService = instituteStoreService;
+        _creditService = creditService;
     }
 
     public async Task SendCreditDepositedNotificationAsync(CreditDepositNotificationRequest request)
@@ -2400,9 +2663,10 @@ public class CreditDepositNotificationService : ICreditDepositNotificationServic
             if (emailAccount == null)
                 return;
 
-            var wallets = (await _walletRepository.GetAllAsync(query => query.Where(wallet => wallet.CustomerId == request.CustomerId)))
-                .OrderBy(wallet => wallet.Id)
-                .ToList();
+            var wallets = _creditService != null
+                ? new List<CreditWallet> { await _creditService.GetOrCreateWalletAsync(request.CustomerId) }
+                : (await _walletRepository.GetAllAsync(query => query.Where(wallet => wallet.CustomerId == request.CustomerId)))
+                    .OrderBy(wallet => wallet.Id).ToList();
             var walletIds = wallets.Select(wallet => wallet.Id).ToArray();
             var totalCredits = wallets.Sum(wallet => wallet.Balance);
             var withdrawnCredits = walletIds.Length == 0
@@ -2565,8 +2829,15 @@ public class SponsorInviteService : ISponsorInviteService
         if (_creditService != null)
         {
             var wallet = await _creditService.GetOrCreateWalletAsync(sponsorId);
+            var sponsorIds = new[] { sponsorId };
+            var organizationVendorId = await _creditService.GetOrganizationVendorIdAsync(sponsorId);
+            if (organizationVendorId > 0 && _customerService != null)
+            {
+                sponsorIds = (await _customerService.GetAllCustomersAsync(vendorId: organizationVendorId))
+                    .Select(customer => customer.Id).Append(sponsorId).Distinct().ToArray();
+            }
             var reservedCredits = (await _inviteRepository.GetAllAsync(query => query
-                .Where(i => i.SponsorId == sponsorId && i.IsActive &&
+                .Where(i => sponsorIds.Contains(i.SponsorId) && i.IsActive &&
                     (!i.ExpiryDateUtc.HasValue || i.ExpiryDateUtc.Value > DateTime.UtcNow)))).Count;
             if (wallet.Balance - reservedCredits < 1)
                 throw new NopException(await _localizationService.GetResourceAsync("Plugins.Misc.AIInterview.Admin.Invite.InsufficientCredits"));

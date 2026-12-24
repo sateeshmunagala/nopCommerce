@@ -1614,9 +1614,11 @@ public class AIInterviewAdminController : BasePluginController
         if (createWallet)
             await _creditService.GetOrCreateWalletAsync(model.CustomerId);
 
-        var wallets = (await _walletRepository.GetAllAsync(query => query.Where(item => item.CustomerId == model.CustomerId)))
-            .OrderBy(item => item.Id)
-            .ToList();
+        var organizationVendorId = await _creditService.GetOrganizationVendorIdAsync(model.CustomerId);
+        var wallets = organizationVendorId > 0
+            ? new List<CreditWallet> { await _creditService.GetOrCreateWalletAsync(model.CustomerId) }
+            : (await _walletRepository.GetAllAsync(query => query.Where(item => item.CustomerId == model.CustomerId && item.VendorId == 0)))
+                .OrderBy(item => item.Id).ToList();
         if (!wallets.Any())
             return model;
 
@@ -1634,7 +1636,7 @@ public class AIInterviewAdminController : BasePluginController
             .Take(20)
             .Select(entry => new CreditLedgerRowModel
             {
-                CustomerId = model.CustomerId,
+                CustomerId = entry.PerformedByCustomerId ?? model.CustomerId,
                 CustomerName = model.CustomerName,
                 CustomerAdminUrl = model.CustomerAdminUrl,
                 Amount = entry.Amount,
@@ -1645,7 +1647,15 @@ public class AIInterviewAdminController : BasePluginController
             .ToListAsync();
 
         foreach (var ledgerEntry in model.LedgerEntries)
+        {
             ledgerEntry.CreatedOn = await FormatAdminLocalDateTimeAsync(ledgerEntry.CreatedOnUtc);
+            if (ledgerEntry.CustomerId != model.CustomerId)
+            {
+                var performer = await _customerService.GetCustomerByIdAsync(ledgerEntry.CustomerId);
+                ledgerEntry.CustomerName = performer == null ? "-" : GetCustomerName(performer);
+                ledgerEntry.CustomerAdminUrl = performer == null ? string.Empty : BuildCustomerAdminUrl(performer.Id);
+            }
+        }
 
         return model;
     }
@@ -1661,8 +1671,9 @@ public class AIInterviewAdminController : BasePluginController
     {
         ArgumentNullException.ThrowIfNull(searchModel);
         var hasKeyword = !string.IsNullOrWhiteSpace(searchModel.SearchKeyword);
+        var personalWallets = _walletRepository.Table.Where(wallet => wallet.VendorId == 0);
 
-        var walletBalancesQuery = _walletRepository.Table
+        var walletBalancesQuery = personalWallets
             .GroupBy(wallet => wallet.CustomerId)
             .Select(group => new
             {
@@ -1671,7 +1682,7 @@ public class AIInterviewAdminController : BasePluginController
             });
 
         var ledgerAggregatesQuery = from entry in _ledgerRepository.Table
-                                    join wallet in _walletRepository.Table on entry.CreditWalletId equals wallet.Id
+                                    join wallet in personalWallets on entry.CreditWalletId equals wallet.Id
                                     group entry by wallet.CustomerId
             into groupByCustomer
                                     select new

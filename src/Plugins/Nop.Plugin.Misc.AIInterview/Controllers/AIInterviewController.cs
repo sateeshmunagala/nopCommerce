@@ -1440,13 +1440,11 @@ public class AIInterviewController : BasePluginController
         var joinUrl = await BuildInstituteJoinUrlAsync(customer);
         var candidates = new List<InstituteCandidateModel>();
         var studentWalletIds = new List<int>();
-        decimal studentCurrentBalances = 0;
 
         foreach (var student in students)
         {
             var wallet = await _creditService.GetOrCreateWalletAsync(student.Id);
             studentWalletIds.Add(wallet.Id);
-            studentCurrentBalances += wallet.Balance;
             var fullName = (student.FirstName + " " + student.LastName).Trim();
             candidates.Add(new InstituteCandidateModel
             {
@@ -1481,6 +1479,9 @@ public class AIInterviewController : BasePluginController
             : null;
         var vendorName = customer.FirstName?.Trim() is { Length: > 0 } fn
             ? fn : customer.Email ?? string.Empty;
+        var walletSummary = _creditActivityService == null
+            ? new OrganizationCreditSummary()
+            : await _creditActivityService.GetWalletSummaryAsync(instituteWallet.Id);
 
         return new InstituteDashboardPageModel
         {
@@ -1493,7 +1494,8 @@ public class AIInterviewController : BasePluginController
                 : null,
             AvailableCredits = instituteWallet.Balance,
             ConsumedCredits = consumedCredits,
-            TotalCredits = instituteWallet.Balance + studentCurrentBalances + consumedCredits,
+            TotalCredits = walletSummary.Purchased,
+            AllottedCredits = walletSummary.AllottedNet,
             Candidates = candidates,
             TransferMessage = transferMessage,
             TransferSucceeded = transferSucceeded
@@ -1567,6 +1569,17 @@ public class AIInterviewController : BasePluginController
                     .ThenBy(entry => entry.Id)))
                 .ToList();
 
+        var performerNames = new Dictionary<int, string>();
+        foreach (var performerId in entries.Where(entry => entry.PerformedByCustomerId > 0)
+            .Select(entry => entry.PerformedByCustomerId.Value).Distinct())
+        {
+            var performer = await _customerService.GetCustomerByIdAsync(performerId);
+            var performerName = performer == null ? null : $"{performer.FirstName} {performer.LastName}".Trim();
+            if (string.IsNullOrWhiteSpace(performerName))
+                performerName = performer?.Email;
+            performerNames[performerId] = string.IsNullOrWhiteSpace(performerName) ? "-" : performerName;
+        }
+
         var runningBalance = 0m;
         var ledgerRows = entries.Select(entry =>
         {
@@ -1578,7 +1591,9 @@ public class AIInterviewController : BasePluginController
                 Amount = entry.Amount,
                 RunningBalance = runningBalance,
                 Source = BuildInstituteLedgerSource(entry),
-                Remarks = entry.Remarks ?? string.Empty
+                Remarks = entry.Remarks ?? string.Empty,
+                PerformedBy = entry.PerformedByCustomerId > 0 && entry.PerformedByCustomerId != applicant.Id
+                    ? performerNames.GetValueOrDefault(entry.PerformedByCustomerId.Value, "-") : "-"
             };
         }).ToList();
 
@@ -1747,20 +1762,14 @@ public class AIInterviewController : BasePluginController
 
         if (string.Equals(normalizedAction, "allocate", StringComparison.Ordinal))
         {
-            var chargedInstitute = await _creditService.AuthorizeAndChargeAsync(
-                customer.Id, amount, effectiveRemarks,
-                CreditLedgerSources.Adjustment);
+            var allotted = await _creditService.TransferAsync(customer.Id, candidate.Id, amount, effectiveRemarks, effectiveRemarks, CreditLedgerSources.Adjustment);
 
-            if (!chargedInstitute)
+            if (!allotted)
             {
                 var insufficientModel = await BuildInstituteDashboardPageModelAsync(customer, targetTab,
                     "Insufficient credits in your institute account. Please purchase more credits.");
                 return InstituteTabResult(insufficientModel);
             }
-
-            await _creditService.AddCreditAsync(
-                candidate.Id, amount, effectiveRemarks,
-                CreditLedgerSources.Adjustment);
 
             _notificationService.SuccessNotification(
                 $"{amount:0.##} credit(s) allotted to applicant {candidate.Email} successfully.");
@@ -1769,20 +1778,14 @@ public class AIInterviewController : BasePluginController
             return InstituteTabResult(successModel);
         }
 
-        var chargedStudent = await _creditService.AuthorizeAndChargeAsync(
-            candidate.Id, amount, effectiveRemarks,
-            CreditLedgerSources.Adjustment);
+        var takenBack = await _creditService.TransferAsync(candidate.Id, customer.Id, amount, effectiveRemarks, effectiveRemarks, CreditLedgerSources.Adjustment);
 
-        if (!chargedStudent)
+        if (!takenBack)
         {
             var insufficientModel = await BuildInstituteDashboardPageModelAsync(customer, targetTab,
                 "Insufficient credits in the applicant's account.");
             return InstituteTabResult(insufficientModel);
         }
-
-        await _creditService.AddCreditAsync(
-            customer.Id, amount, effectiveRemarks,
-            CreditLedgerSources.Adjustment);
 
         _notificationService.SuccessNotification(
             $"{amount:0.##} credit(s) deallocated from applicant {candidate.Email} successfully.");

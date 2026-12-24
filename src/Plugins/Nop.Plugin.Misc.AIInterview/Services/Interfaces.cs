@@ -1,4 +1,4 @@
-using Nop.Core;
+﻿using Nop.Core;
 using Nop.Core.Domain.Customers;
 using Nop.Plugin.Misc.AIInterview.Domain;
 using Nop.Core.Domain.Catalog;
@@ -445,6 +445,9 @@ public record AIInterviewClientResponse
 public interface ICreditService
 {
     Task<CreditWallet> GetOrCreateWalletAsync(int customerId);
+    Task<CreditWallet> GetOrCreateOrganizationWalletAsync(int vendorId);
+    Task<int> GetOrganizationVendorIdAsync(int customerId);
+    Task<bool> TransferAsync(int fromCustomerId, int toCustomerId, decimal amount, string fromRemarks, string toRemarks, string ledgerSource);
     Task AddCreditAsync(int customerId, decimal amount, string remarks);
     Task AddCreditAsync(int customerId, decimal amount, string remarks, string ledgerSource, int productId = 0, int orderId = 0);
     Task<bool> AuthorizeAndChargeAsync(int customerId, decimal amount, string remarks);
@@ -472,6 +475,14 @@ public static class CreditLedgerSources
 public interface ICreditActivityService
 {
     Task<CreditActivityModel> BuildCreditActivityModelAsync(Customer customer, int page, int pageSize);
+    Task<OrganizationCreditSummary> GetWalletSummaryAsync(int walletId);
+}
+
+public sealed record OrganizationCreditSummary
+{
+    public decimal Purchased { get; init; }
+    public decimal AllottedNet { get; init; }
+    public decimal UsedDirectly { get; init; }
 }
 
 public interface ICreditPurchaseService

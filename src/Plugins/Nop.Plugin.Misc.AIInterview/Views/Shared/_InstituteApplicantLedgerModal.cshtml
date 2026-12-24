@@ -60,6 +60,7 @@
                             <th>Running Balance</th>
                             <th>Source</th>
                             <th>Remarks</th>
+                            <th class="col-performed-by">By</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -74,6 +75,7 @@
                                 <td data-label="Running Balance">@row.RunningBalance.ToString("0.##")</td>
                                 <td data-label="Source">@row.Source</td>
                                 <td data-label="Remarks">@row.Remarks</td>
+                                <td data-label="By" class="col-performed-by">@row.PerformedBy</td>
                             </tr>
                         }
                     </tbody>

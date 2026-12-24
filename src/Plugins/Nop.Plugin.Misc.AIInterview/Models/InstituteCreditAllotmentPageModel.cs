@@ -29,6 +29,7 @@ public record InstituteDashboardPageModel
     public string JoinUrl { get; init; }
     public string JoinUrlUnavailableMessage { get; init; }
     public decimal TotalCredits { get; init; }
+    public decimal AllottedCredits { get; init; }
     public decimal AvailableCredits { get; init; }
     public decimal ConsumedCredits { get; init; }
     public IList<InstituteCandidateModel> Candidates { get; init; } = new List<InstituteCandidateModel>();

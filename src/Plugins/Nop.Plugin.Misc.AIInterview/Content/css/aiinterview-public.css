@@ -9329,6 +9329,12 @@ body.ai-job-preview-open {
         min-width: 160px;
 }
 
+.my-activity-credits-table .col-performed-by,
+.institute-ledger-table .col-performed-by {
+        min-width: 140px;
+        white-space: nowrap;
+}
+
 .my-activity-credits-table .is-positive,
 .credits-mobile-list .is-positive {
         color: #047857;

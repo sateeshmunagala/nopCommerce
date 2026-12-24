@@ -128,6 +128,7 @@ public record MyActivityCreditLedgerRowModel : BaseNopModel
     public string Description { get; set; }
     public string CreditsDisplay { get; set; }
     public string BalanceAfterDisplay { get; set; }
+    public string PerformedBy { get; set; }
 }
 
 public record CreditActivityModel : BaseNopModel
@@ -144,6 +145,13 @@ public record CreditActivityModel : BaseNopModel
     public int TotalPages { get; set; }
     public IList<MyActivityCreditLedgerRowModel> Entries { get; set; } = new List<MyActivityCreditLedgerRowModel>();
     public bool IsEmployerView { get; set; }
+    public bool IsOrganizationWallet { get; set; }
+    public decimal TotalPurchased { get; set; }
+    public decimal TotalAllottedNet { get; set; }
+    public decimal TotalUsedDirectly { get; set; }
+    public string TotalPurchasedDisplay { get; set; }
+    public string TotalAllottedNetDisplay { get; set; }
+    public string TotalUsedDirectlyDisplay { get; set; }
 }
 
 public record MyActivityPagerModel : BaseNopModel
